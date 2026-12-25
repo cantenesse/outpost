@@ -75,6 +75,8 @@ class DeviceRow(BaseModel):
     reported_name: str | None
     is_private: bool
     last_seen_at: datetime
+    # False from the first missed check, which for a watched device is before it counts as down.
+    answered_last_check: bool
     # 7-day uptime in percent; null for a device that is not watched (R18) or has no data.
     uptime_7d: float | None
 
@@ -435,6 +437,7 @@ def list_devices(
                 reported_name=primary.reported_name if primary else None,
                 is_private=primary.is_private if primary else False,
                 last_seen_at=device.last_seen_at,
+                answered_last_check=device.first_missed_at is None,
                 uptime_7d=(
                     uptime(periods[device.id], no_data, now, "7d").percent
                     if device.watched

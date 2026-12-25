@@ -187,11 +187,17 @@ def list_devices_tool(ctx: Context, args: dict[str, Any]) -> Outcome:
     check = _latest_check(ctx.session)
     total = ctx.session.scalar(select(func.count()).select_from(Device)) or 0
     watched = ctx.session.scalar(select(func.count()).where(Device.watched.is_(True))) or 0
+    # Whatever was asked for, the model gets the real totals, so it has no gap to fill.
+    totals = {
+        f"devices_{name}": ctx.session.scalar(select(func.count()).where(conditions[name])) or 0
+        for name in ("down", "away", "new", "not_recognized")
+    }
     data: dict[str, Any] = {
         "which": which,
         "devices": [_device_json(d, addresses[d.id]) for d in devices],
         "devices_known": total,
         "devices_watched": watched,
+        **totals,
         "latest_check": (
             {
                 "finished": _when(check.finished_at),
@@ -333,7 +339,7 @@ def device_outages_tool(ctx: Context, args: dict[str, Any]) -> Outcome:
         return _error("No device matches that. Use find_device or list_devices first.")
     if isinstance(found, list):
         names = ", ".join(display_name(d) for d in found)
-        return _error(f"Several devices match: {names}. Ask Chris which one he means.")
+        return _error(f"Several devices match: {names}. Ask the user which one they mean.")
     device = found
     days = _count(args.get("days"), 30, most=365)
     since = ctx.now - timedelta(days=days)
@@ -645,7 +651,7 @@ def web_only_tool(ctx: Context, args: dict[str, Any]) -> Outcome:
     if action == "remove_device":
         found = _one_device(ctx, str(args.get("device", "")))
         link = f"/devices/{found.id}" if isinstance(found, Device) else "/devices"
-    return Outcome({"result": "told Chris where to do it"}, web_only=(WEB_ONLY[action], link))
+    return Outcome({"result": "told the user where to do it"}, web_only=(WEB_ONLY[action], link))
 
 
 # --- The registry ----------------------------------------------------------------------------
@@ -684,7 +690,7 @@ def _function(
 
 DEVICE = {
     "type": "string",
-    "description": "The device as Chris named it: a name, IP or hardware address",
+    "description": "The device as the user named it: a name, IP or hardware address",
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -716,7 +722,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     _function(
         "activity",
         "Activity entries in the last N hours: joined (new devices), state (down and up), "
-        "changes (Chris's changes), monitor (No data, IP changes), or all. Optionally for one "
+        "changes (the user's changes), monitor (No data, IP changes), or all. Optionally for one "
         "device.",
         {
             "kind": {"type": "string", "enum": ["all", *ACTIVITY_KINDS]},
@@ -761,8 +767,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     ),
     _function(
         "web_only",
-        "Use when Chris asks to remove a device or change a setting: chat cannot, and this "
-        "tells him where in the web interface to do it.",
+        "Use when the user asks to remove a device or change a setting: chat cannot, and this "
+        "tells them where in the web interface to do it.",
         {"action": {"type": "string", "enum": list(WEB_ONLY)}, "device": DEVICE},
         ["action"],
     ),

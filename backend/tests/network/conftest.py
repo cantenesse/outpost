@@ -1,5 +1,6 @@
 """Helpers for monitor tests: scripted scans and explicit times, never the real clock."""
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address, IPv4Network
 
@@ -58,9 +59,11 @@ class RecordingScanner:
     def __init__(self, result: ScanResult) -> None:
         self.result = result
         self.calls: list[IPv4Network] = []
+        self.known: list[dict[str, IPv4Address]] = []
 
-    def scan(self, network: IPv4Network) -> ScanResult:
+    def scan(self, network: IPv4Network, known: Mapping[str, IPv4Address]) -> ScanResult:
         self.calls.append(network)
+        self.known.append(dict(known))
         return self.result
 
 

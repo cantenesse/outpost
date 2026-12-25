@@ -18,7 +18,7 @@ export function MessageItem({ message, onChanged, onPick, onUndo }: Props) {
   return (
     <li className={`msg${mine ? " me" : ""}`}>
       <div className="who">
-        {mine ? "Chris" : "Outpost"}, {stamp(message.at)}
+        {mine ? "You" : "Outpost"}, {stamp(message.at)}
       </div>
       {message.kind === "alert" ? (
         <AlertCard text={message.text} alert={message.alert} onChanged={onChanged} />

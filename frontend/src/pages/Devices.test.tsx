@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { clock } from "../format";
 import { Devices } from "./Devices";
 
 const COUNTS = { all: 4, watched: 2, down: 1, away: 1, new: 1, not_recognized: 0 };
@@ -19,6 +20,7 @@ function row(overrides: Record<string, unknown>) {
     reported_name: null,
     is_private: false,
     last_seen_at: new Date().toISOString(),
+    answered_last_check: true,
     uptime_7d: 100,
     ...overrides,
   };
@@ -162,4 +164,22 @@ it("shows an error when the reply is not a device list", async () => {
   renderPage();
 
   expect((await screen.findByRole("alert")).textContent).toContain("Unexpected reply");
+});
+
+it("says Now only for a device that answered the last check", async () => {
+  const seen = new Date(Date.now() - 20 * 60_000).toISOString();
+  stubList({
+    devices: [
+      row({ id: "a", name: "Router" }),
+      row({ id: "b", name: "Sonos Connect", last_seen_at: seen, answered_last_check: false }),
+    ],
+    counts: { ...COUNTS, all: 2 },
+  });
+  renderPage();
+
+  const table = await screen.findByRole("table");
+  const [, router, sonos] = within(table).getAllByRole("row");
+  expect(within(router!).getByText("Now")).toBeTruthy();
+  expect(within(sonos!).queryByText("Now")).toBeNull();
+  expect(within(sonos!).getByText(clock(seen))).toBeTruthy();
 });

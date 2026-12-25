@@ -1,4 +1,8 @@
-"""Finding devices: one ARP sweep of the confirmed range per check.
+"""Finding devices: one ARP sweep of the confirmed range per check, then a second, short scan
+of the known devices the sweep missed.
+
+Some healthy devices miss the burst of broadcasts a whole-range sweep sends but answer when
+asked in a small group (okf/learnings/a-full-sweep-misses-healthy-devices.md).
 
 ARP is answered by everything that wants to talk on the LAN, including devices that drop
 ping (R8), and it sends nothing else to a device (R33). Maker comes from the OUI file that
@@ -12,7 +16,7 @@ import secrets
 import socket
 import struct
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network
@@ -50,7 +54,9 @@ class ScanResult:
 
 
 class Scanner(Protocol):
-    def scan(self, network: IPv4Network) -> ScanResult: ...
+    def scan(self, network: IPv4Network, known: Mapping[str, IPv4Address]) -> ScanResult:
+        """`known` maps the hardware address of each recently seen device to its last IP."""
+        ...
 
 
 def normalize_mac(value: str) -> str:
@@ -218,8 +224,8 @@ class ArpScanner:
             resolve = lambda ip: reverse_lookup(ip, router)  # noqa: E731
         self.resolve = resolve
 
-    def command(self, network: IPv4Network) -> list[str]:
-        # The range is an IPv4Network, so nothing but a CIDR reaches the argument list.
+    def command(self, targets: Sequence[IPv4Network | IPv4Address]) -> list[str]:
+        # The targets are parsed types, so nothing but a CIDR or an IP reaches the argument list.
         interface = [f"--interface={self.interface}"] if self.interface else []
         return [
             "arp-scan",
@@ -228,21 +234,37 @@ class ArpScanner:
             "--ignoredups",
             "--retry=2",
             "--format=${ip}\t${mac}\t${vendor}",
-            str(IPv4Network(network)),
+            *(str(target) for target in targets),
         ]
 
-    def scan(self, network: IPv4Network) -> ScanResult:
+    def scan(self, network: IPv4Network, known: Mapping[str, IPv4Address]) -> ScanResult:
         try:
-            output = self.run(self.command(network))
+            output = self.run(self.command([network]))
         except (OSError, subprocess.SubprocessError) as error:
             log.warning("arp-scan failed: %s", error)
             return ScanResult(gateway_answered=False)
-        hosts = self._with_names(parse_arp_scan(output))
+        found = parse_arp_scan(output)
+        hosts = self._with_names(found + self._ask_missed(network, known, found))
         if self.gateway is None:
             answered = bool(hosts)
         else:
             answered = any(h.ip_address == self.gateway for h in hosts)
         return ScanResult(gateway_answered=answered, hosts=hosts)
+
+    def _ask_missed(
+        self, network: IPv4Network, known: Mapping[str, IPv4Address], found: list[Host]
+    ) -> list[Host]:
+        """Ask the known devices the sweep missed once more. A failure keeps the sweep."""
+        seen = {h.hardware_address for h in found}
+        missed = sorted({ip for mac, ip in known.items() if mac not in seen and ip in network})
+        if not missed:
+            return []
+        try:
+            output = self.run(self.command(missed))
+        except (OSError, subprocess.SubprocessError) as error:
+            log.warning("second arp-scan failed: %s", error)
+            return []
+        return [h for h in parse_arp_scan(output) if h.hardware_address not in seen]
 
     def _with_names(self, hosts: list[Host]) -> list[Host]:
         resolve = self.resolve
@@ -269,7 +291,7 @@ class FakeScanner:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def scan(self, network: IPv4Network) -> ScanResult:
+    def scan(self, network: IPv4Network, known: Mapping[str, IPv4Address]) -> ScanResult:
         data = json.loads(self.path.read_text())
         gateway = IPv4Address(data["gateway"])
         hosts = [

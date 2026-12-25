@@ -76,7 +76,9 @@ gateway and directly connected range, and stores that range as `range_found`. Th
 
 The scanner (`backend/app/network/scanner.py`) is chosen by `SCANNER`. `arp` runs
 `arp-scan` on the interface and gets reported names from reverse DNS against the gateway;
-the router "answered" when its IP is among the ARP replies. `fake` (set for the dev
+the router "answered" when its IP is among the ARP replies. Devices seen in the last day
+that miss the sweep are asked again in a second, short scan before they count as missed
+([why](learnings/a-full-sweep-misses-healthy-devices.md)). `fake` (set for the dev
 `monitor` in `compose.yaml`) reads `backend/dev/fake_network.json` on every check.
 
 `GET network/monitor` gives the header its status: `waiting_for_range`, `checking`, or

@@ -85,6 +85,23 @@ def test_the_list_returns_each_devices_columns(network):
     assert rows[SENSOR]["review_state"] == "new"
 
 
+def test_a_watched_device_that_missed_the_last_check_says_so_while_still_up(network, db):
+    nas = device_for(db, NAS)
+    nas.down_after_minutes = 60
+    run_check(db, scan(SENSOR_HERE), ago(0))
+    db.flush()
+
+    missed = rows_by_name(network.get(URL).json())["Basement NAS"]
+    assert (missed["state"], missed["answered_last_check"]) == ("up", False)
+    assert datetime.fromisoformat(missed["last_seen_at"]) < ago(0.5)
+
+    run_check(db, scan(NAS_HERE, SENSOR_HERE), ago(0))
+    db.flush()
+
+    back = rows_by_name(network.get(URL).json())["Basement NAS"]
+    assert (back["state"], back["answered_last_check"]) == ("up", True)
+
+
 def test_devices_that_need_attention_are_listed_first(network):
     assert names(network.get(URL)) == [
         "Office printer",

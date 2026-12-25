@@ -95,6 +95,7 @@ const DEVICES = {
       reported_name: null,
       is_private: false,
       last_seen_at: "2026-12-23T18:48:00Z",
+      answered_last_check: true,
       uptime_7d: 99,
     },
   ],

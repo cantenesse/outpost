@@ -29,8 +29,10 @@ function stateOf(device: DeviceRow) {
   return device.state;
 }
 
+/** A watched device stays Up until its down-after time passes, so its state alone cannot say "Now". */
 function lastSeen(device: DeviceRow): string {
-  return device.state === "up" || device.state === "online" ? "Now" : clock(device.lastSeenAt);
+  const answering = device.state === "up" || device.state === "online";
+  return answering && device.answeredLastCheck ? "Now" : clock(device.lastSeenAt);
 }
 
 /** The device list with its filters and search (R34, R35). Devices needing attention come first. */

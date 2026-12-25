@@ -51,6 +51,7 @@ function row(overrides: Record<string, unknown>) {
     reported_name: null,
     is_private: false,
     last_seen_at: minutesAgo(0),
+    answered_last_check: true,
     uptime_7d: 100,
     ...overrides,
   };

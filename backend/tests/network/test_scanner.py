@@ -8,10 +8,12 @@ from ipaddress import IPv4Address, IPv4Network
 import pytest
 
 from app.network.checks import run_check
+from app.network.monitor import tick
 from app.network.scanner import (
     ArpScanner,
     FakeScanner,
     Host,
+    ScanResult,
     is_private_address,
     normalize_mac,
     parse_arp_scan,
@@ -19,7 +21,7 @@ from app.network.scanner import (
     read_host_network,
 )
 
-from .conftest import at, device_for
+from .conftest import RecordingScanner, at, device_for
 
 HOME = IPv4Network("192.168.1.0/24")
 GATEWAY = IPv4Address("192.168.1.1")
@@ -91,7 +93,7 @@ def test_the_scanner_runs_only_arp_scan_on_the_range():
     run, calls = fixed(ARP_SCAN_OUTPUT)
     scanner = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None)
 
-    scanner.scan(HOME)
+    scanner.scan(HOME, {})
 
     assert len(calls) == 1
     assert calls[0][0] == "arp-scan"
@@ -102,7 +104,7 @@ def test_the_scanner_runs_only_arp_scan_on_the_range():
 def test_a_device_that_answers_arp_but_not_ping_counts_as_answering(confirmed):
     # The printer drops ping; it is in the scan because it answered ARP, and nothing pings it.
     run, _ = fixed(ARP_SCAN_OUTPUT)
-    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME)
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, {})
     assert result.gateway_answered
     assert "00:80:77:42:42:42" in {h.hardware_address for h in result.hosts}
 
@@ -114,7 +116,7 @@ def test_a_device_that_answers_arp_but_not_ping_counts_as_answering(confirmed):
 
 def test_the_router_not_answering_arp_means_the_router_was_not_reached():
     run, _ = fixed("192.168.1.42\t00:80:77:42:42:42\tBrother\n")
-    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME)
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, {})
     assert not result.gateway_answered
 
 
@@ -122,14 +124,94 @@ def test_a_failed_arp_scan_is_treated_as_the_router_not_answering():
     def fail(argv):
         raise subprocess.CalledProcessError(1, argv)
 
-    result = ArpScanner("eth0", GATEWAY, run=fail, resolve=lambda ip: None).scan(HOME)
+    result = ArpScanner("eth0", GATEWAY, run=fail, resolve=lambda ip: None).scan(HOME, {})
     assert (result.gateway_answered, result.hosts) == (False, [])
+
+
+CONNECT = ("94:9f:3e:00:00:68", IPv4Address("192.168.1.68"))
+
+
+def by_target(replies: dict[str, str]):
+    """Answers each arp-scan by its last target, so the sweep and the second scan differ."""
+    calls: list[list[str]] = []
+
+    def run(argv):
+        calls.append([a for a in argv[1:] if not a.startswith("--")])
+        reply = replies[argv[-1]]
+        if reply == "fail":
+            raise subprocess.CalledProcessError(1, argv)
+        return reply
+
+    return run, calls
+
+
+def test_a_known_device_the_sweep_missed_is_asked_again():
+    run, calls = by_target(
+        {
+            "192.168.1.0/24": ARP_SCAN_OUTPUT,
+            "192.168.1.68": "192.168.1.68\t94:9f:3e:00:00:68\tSonos, Inc.\n",
+        }
+    )
+    known = {"00:80:77:42:42:42": IPv4Address("192.168.1.42"), CONNECT[0]: CONNECT[1]}
+
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, known)
+
+    # Only the missed device is asked again, not the printer that answered the sweep.
+    assert calls == [["192.168.1.0/24"], ["192.168.1.68"]]
+    assert CONNECT in {(h.hardware_address, h.ip_address) for h in result.hosts}
+    assert len(result.hosts) == 5
+
+
+def test_a_known_device_that_misses_both_scans_is_absent():
+    run, _ = by_target({"192.168.1.0/24": ARP_SCAN_OUTPUT, "192.168.1.68": ""})
+    known = {CONNECT[0]: CONNECT[1]}
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, known)
+    assert CONNECT[0] not in {h.hardware_address for h in result.hosts}
+
+
+def test_a_failed_second_scan_keeps_what_the_sweep_found():
+    run, _ = by_target({"192.168.1.0/24": ARP_SCAN_OUTPUT, "192.168.1.68": "fail"})
+    known = {CONNECT[0]: CONNECT[1]}
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, known)
+    assert result.gateway_answered
+    assert len(result.hosts) == 4
+
+
+def test_a_router_that_answers_only_the_second_scan_was_reached():
+    run, _ = by_target(
+        {
+            "192.168.1.0/24": "192.168.1.42\t00:80:77:42:42:42\tBrother\n",
+            "192.168.1.1": "192.168.1.1\t74:83:c2:10:00:01\tUbiquiti Inc\n",
+        }
+    )
+    known = {"74:83:c2:10:00:01": GATEWAY}
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, known)
+    assert result.gateway_answered
+
+
+def test_known_devices_outside_the_range_are_never_asked():
+    run, calls = by_target({"192.168.1.0/24": ARP_SCAN_OUTPUT})
+    known = {CONNECT[0]: IPv4Address("10.0.0.5")}
+    ArpScanner("eth0", GATEWAY, run=run, resolve=lambda ip: None).scan(HOME, known)
+    assert calls == [["192.168.1.0/24"]]
+
+
+def test_the_monitor_passes_the_devices_seen_in_the_last_day(confirmed):
+    old = Host("00:11:22:33:44:55", IPv4Address("192.168.1.5"))
+    recent = Host(*CONNECT)
+    run_check(confirmed, ScanResult(True, [old]), at(0))
+    run_check(confirmed, ScanResult(True, [recent]), at(60 * 60 * 12))
+    scanner = RecordingScanner(ScanResult(True, [recent]))
+
+    assert tick(confirmed, scanner, lambda: at(60 * 60 * 25)) == "checked"
+
+    assert scanner.known == [{CONNECT[0]: CONNECT[1]}]
 
 
 def test_the_reported_name_comes_from_the_resolver():
     run, _ = fixed(ARP_SCAN_OUTPUT)
     names = {IPv4Address("192.168.1.1"): "UDM-Pro"}
-    result = ArpScanner("eth0", GATEWAY, run=run, resolve=names.get).scan(HOME)
+    result = ArpScanner("eth0", GATEWAY, run=run, resolve=names.get).scan(HOME, {})
     assert [h.reported_name for h in result.hosts] == ["UDM-Pro", None, None, None]
 
 
@@ -170,7 +252,7 @@ def test_the_fake_scanner_reads_the_network_file(tmp_path):
     ]
     path.write_text(json.dumps({"gateway": "192.168.1.1", "devices": devices}))
 
-    result = FakeScanner(path).scan(HOME)
+    result = FakeScanner(path).scan(HOME, {})
 
     assert result.gateway_answered
     assert result.hosts == [Host("74:83:c2:10:00:01", IPv4Address("192.168.1.1"), "U", None)]

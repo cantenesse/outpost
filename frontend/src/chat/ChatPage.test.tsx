@@ -52,6 +52,7 @@ it("sends a question and shows the answer with the records it came from", async 
 
   expect(await screen.findByText("Office printer is down.")).toBeTruthy();
   expect(screen.getByText(/From:/)).toBeTruthy();
+  expect(screen.getByText(/^You, /)).toBeTruthy();
   expect(screen.getByRole("link", { name: "the record for Office printer" }).getAttribute("href")).toBe(
     `/devices/${PRINTER}`,
   );

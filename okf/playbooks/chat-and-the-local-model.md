@@ -73,6 +73,11 @@ camera" by calling `find_device("camera")`, seeing two, and then `set_watched` o
 write tools refuse that: when a read in the same turn found several devices and the write names
 one Chris did not name in his message, the answer lists the matches and changes nothing.
 
+Asked the same thing twice, `qwen3:8b` repeated its earlier answer, old numbers included, without
+calling a tool, and the answer was refused for having no records. When the first reply calls no
+tool, the question is now sent once more with an instruction to look it up, and refusals are left
+out of the history the model sees.
+
 # Troubleshooting
 
 - **503 "the chat model answered 500 (… unexpected EOF)"**, or `llama-server process has

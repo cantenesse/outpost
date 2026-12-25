@@ -32,6 +32,7 @@ export type DeviceRow = {
   reportedName: string | null;
   isPrivate: boolean;
   lastSeenAt: string;
+  answeredLastCheck: boolean;
   uptime7d: number | null;
 };
 
@@ -153,6 +154,7 @@ function deviceRow(o: Json): DeviceRow {
     reportedName: strOrNull(o, "reported_name"),
     isPrivate: bool(o, "is_private"),
     lastSeenAt: str(o, "last_seen_at"),
+    answeredLastCheck: bool(o, "answered_last_check"),
     uptime7d: numOrNull(o, "uptime_7d"),
   };
 }

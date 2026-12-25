@@ -13,10 +13,11 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from typing import Literal
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,7 @@ from app.network.checks import (
     record_closed_no_data,
     run_check,
 )
-from app.network.models import NoDataPeriod
+from app.network.models import Address, NoDataPeriod
 from app.network.retention import run_retention_if_due
 from app.network.scanner import (
     ArpScanner,
@@ -46,6 +47,8 @@ BEAT_SECONDS = 5
 STALE_SECONDS = 30
 # A heartbeat older than this many check intervals means the monitor was off.
 GAP_INTERVALS = 2
+# A device silent for longer than this is only looked for by the whole-range sweep.
+KNOWN_FOR = timedelta(days=1)
 
 type Clock = Callable[[], datetime]
 type TickResult = Literal["waiting", "idle", "checked"]
@@ -89,6 +92,16 @@ def startup(session: Session, now: datetime, host: HostNetwork | None) -> None:
     note_heartbeat(session, now)
 
 
+def recently_seen(session: Session, now: datetime) -> dict[str, IPv4Address]:
+    """The addresses that answered in the last day, for the scanner to ask again if missed."""
+    rows = session.execute(
+        select(Address.hardware_address, Address.ip_address).where(
+            Address.last_seen_at >= now - KNOWN_FOR
+        )
+    )
+    return {row.hardware_address: IPv4Address(row.ip_address) for row in rows}
+
+
 def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
     """One pass of the loop. Scans only when the range is confirmed and a check is due."""
     now = clock()
@@ -101,7 +114,7 @@ def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
     interval = timedelta(seconds=settings.check_interval_seconds)
     if state.last_check_started_at is not None and now - state.last_check_started_at < interval:
         return "idle"
-    scan = scanner.scan(IPv4Network(settings.network_range))
+    scan = scanner.scan(IPv4Network(settings.network_range), recently_seen(session, now))
     run_check(session, scan, clock(), started_at=now)
     return "checked"
 
