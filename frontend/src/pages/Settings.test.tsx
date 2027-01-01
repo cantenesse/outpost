@@ -32,18 +32,6 @@ function read(values: Partial<NetworkSettings> = {}) {
   return { values: { ...DEFAULTS, ...values }, changed_at: NEVER_CHANGED };
 }
 
-const MEASURES_URL = "/api/v1/network/measures";
-const MEASURES = {
-  window_days: 30,
-  since: "2026-11-20T12:00:00Z",
-  down_alert: { median_seconds: 41, alerts: 16 },
-  new_device_alert: { median_seconds: 75, alerts: 1 },
-  false_alarms: 1,
-  alerts_sent: 17,
-  no_data: { minutes: 26, periods: 2 },
-  review: { waiting: 2, oldest_since: null },
-};
-
 const INTEGRATIONS_URL = "/api/v1/network/integrations";
 const OFF = {
   enabled: false,
@@ -82,16 +70,12 @@ const CONNECTED = {
 
 type Handler = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Stub `fetch`: the measures route answers `MEASURES` and the Discord route reads `discord`
- * (Not connected by default); every other call goes to `handler`. */
-function stubFetch(
-  handler: Handler,
-  measures: Handler = async () => reply(200, MEASURES),
-  discord: object = NOT_CONNECTED,
-) {
+/** Stub `fetch`: the Discord route reads `discord` (Not connected
+ * by default); every other call goes to `handler`. */
+function stubFetch(handler: Handler, discord: object = NOT_CONNECTED) {
   const mock = vi.fn((url: string, init?: RequestInit) => {
-    if (url === MEASURES_URL) return measures(url, init);
-    if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF }));
+    if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF, pihole: OFF, influxdb: OFF, wan: OFF, router: OFF }));
+    if (url === "/api/v1/network/device-types") return Promise.resolve(reply(200, { types: [] }));
     if (url === DISCORD_URL) return Promise.resolve(reply(200, discord));
     return handler(url, init);
   });
@@ -250,24 +234,6 @@ const TEST_ALERT = {
   },
 };
 
-it("shows the five figures for the last 30 days", async () => {
-  stubFetch(vi.fn(async () => reply(200, read())));
-  render(<Settings />);
-
-  const figures = await screen.findByRole("region", { name: "How it is doing, last 30 days" });
-  expect(await within(figures).findByText("41 s")).toBeTruthy();
-  for (const title of [
-    "Time to a Down alert",
-    "Time to a new-device alert",
-    "False alarms",
-    "Monitor had no data",
-    "Waiting for review",
-  ]) {
-    expect(within(figures).getByRole("heading", { name: title })).toBeTruthy();
-  }
-  expect(within(figures).getByText("1 of 17")).toBeTruthy();
-});
-
 it("sends a test alert and confirms it was sent", async () => {
   const fetchMock = stubFetch(
     vi.fn(async (url: string) => (url === TEST_URL ? reply(201, TEST_ALERT) : reply(200, read()))),
@@ -341,7 +307,7 @@ it("names the channel on the Discord switch once connected, and saves turning it
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PUT" ? reply(200, read({ discord_alerts: false })) : reply(200, read()),
   );
-  stubFetch(fetchMock, undefined, CONNECTED);
+  stubFetch(fetchMock, CONNECTED);
   render(<Settings />);
 
   const discord = (await screen.findByLabelText("Discord, # network")) as HTMLInputElement;

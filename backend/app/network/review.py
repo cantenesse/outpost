@@ -18,16 +18,19 @@ from app.network.checks import display_name
 from app.network.devices import (
     AddressBrief,
     DeviceConflict,
+    DeviceInvalid,
     DeviceNotFound,
     Source,
+    TypeBrief,
     addresses_of,
     brief,
     clean_name,
     get_device,
     record_change,
     set_watched,
+    type_briefs,
 )
-from app.network.models import Activity, Address, Device, StatePeriod
+from app.network.models import Activity, Address, Device, DeviceType, StatePeriod
 
 IN_REVIEW = ("new", "not_recognized")
 
@@ -47,6 +50,7 @@ class ReviewDevice(BaseModel):
     first_seen_at: datetime
     last_seen_at: datetime
     addresses: list[AddressBrief]
+    type_id: UUID | None
     marked_not_recognized_at: datetime | None
     # Each stretch it answered checks; listed for Not recognized devices only (R30).
     times_on_network: list[TimeOnNetwork]
@@ -65,6 +69,8 @@ class ReviewList(BaseModel):
     first_scan: bool
     # What "Same as a device I already have" can pick from.
     kept_devices: list[KeptDevice]
+    # The types a device can be given, in their order in Settings.
+    types: list[TypeBrief]
 
 
 class KeepItem(BaseModel):
@@ -73,6 +79,8 @@ class KeepItem(BaseModel):
     id: UUID
     name: str
     watched: StrictBool
+    # Null is Other. Left out, as from a Discord button, the type stays as it is.
+    type_id: UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -153,6 +161,7 @@ def read_review(session: Session) -> ReviewList:
                 first_seen_at=d.first_seen_at,
                 last_seen_at=d.last_seen_at,
                 addresses=[brief(a) for a in addresses[d.id]],
+                type_id=d.type_id,
                 marked_not_recognized_at=marked.get(d.id),
                 times_on_network=times[d.id],
             )
@@ -162,6 +171,7 @@ def read_review(session: Session) -> ReviewList:
         not_recognized=len(flagged),
         first_scan=reviewed is None and bool(devices),
         kept_devices=[KeptDevice(id=i, name=n) for i, n in kept],
+        types=type_briefs(session),
     )
 
 
@@ -182,12 +192,24 @@ def keep_devices(
     """Name and keep every listed device, or none of them if one is missing or kept.
     `alert_id` is the alert whose button asked for it."""
     devices = [_in_review(session, item.id) for item in request.devices]
+    for wanted in {item.type_id for item in request.devices if item.type_id is not None}:
+        if session.get(DeviceType, wanted) is None:
+            raise DeviceInvalid("That device type no longer exists")
     for device, item in zip(devices, request.devices, strict=True):
         before: dict[str, Any] = {
             "review_state": device.review_state,
             "name": device.name,
             "watched": device.watched,
         }
+        after: dict[str, Any] = {
+            "review_state": "kept",
+            "name": item.name,
+            "watched": item.watched,
+        }
+        if "type_id" in item.model_fields_set and item.type_id != device.type_id:
+            before["type_id"] = str(device.type_id) if device.type_id else None
+            after["type_id"] = str(item.type_id) if item.type_id else None
+            device.type_id = item.type_id
         device.name = item.name
         device.review_state = "kept"
         set_watched(session, device, item.watched, now)
@@ -198,7 +220,7 @@ def keep_devices(
             "device_kept",
             f"Kept as {item.name}, {'watched' if item.watched else 'not watched'}.",
             before,
-            {"review_state": "kept", "name": item.name, "watched": item.watched},
+            after,
             now,
             source,
             alert_id,

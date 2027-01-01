@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { ApiError, type DeviceDetail, type DeviceUpdate, messageOf, updateDevice } from "../api";
 import { when } from "../format";
+import { TypeSelect } from "./TypeSelect";
 
 type Props = { device: DeviceDetail; onSaved: (device: DeviceDetail) => void; onUnmute: () => void };
 
@@ -10,6 +11,7 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
   const [notes, setNotes] = useState(device.notes ?? "");
   const [watched, setWatched] = useState(device.watched);
   const [downAfter, setDownAfter] = useState(device.downAfterMinutes?.toString() ?? "");
+  const [typeId, setTypeId] = useState(device.typeId ?? "");
   const [saving, setSaving] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -21,6 +23,7 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
     const nextNotes = notes.trim() === "" ? null : notes.trim();
     if (nextNotes !== device.notes) update.notes = nextNotes;
     if (watched !== device.watched) update.watched = watched;
+    if ((typeId || null) !== device.typeId) update.typeId = typeId || null;
     const text = downAfter.trim();
     const minutes = text === "" ? null : Number(text);
     if (minutes !== null && !Number.isInteger(minutes)) return "Down after must be a whole number of minutes.";
@@ -57,6 +60,10 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
             <label htmlFor="device-name">Name</label>
             <input id="device-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />
             <span className="muted small">Your name is kept even if the device starts reporting a different one.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="device-type">Type</label>
+            <TypeSelect id="device-type" types={device.types} value={typeId} onChange={setTypeId} />
           </div>
           <div className="field">
             <label htmlFor="device-notes">Notes</label>

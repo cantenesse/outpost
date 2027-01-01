@@ -2,17 +2,22 @@ import { useState } from "react";
 import { ApiError, type ReviewDevice, type ReviewList, keepDevices, messageOf } from "../api";
 import { plural, unknown } from "../format";
 import { PrivateAddressNote } from "./PrivateAddressNote";
+import { TypeSelect } from "./TypeSelect";
 
-type Row = { name: string; watched: boolean };
-type Props = { devices: ReviewDevice[]; onDone: (review: ReviewList) => void };
+type Row = { name: string; watched: boolean; typeId: string };
+type Props = { devices: ReviewDevice[]; types: ReviewList["types"]; onDone: (review: ReviewList) => void };
 
 /** After the first scan: name several devices, choose which to watch, keep them in one step (R3). */
-export function FirstScanTable({ devices, onDone }: Props) {
+export function FirstScanTable({ devices, types, onDone }: Props) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
 
-  const row = (id: string): Row => rows[id] ?? { name: "", watched: false };
+  const row = (id: string): Row => rows[id] ?? {
+    name: "",
+    watched: false,
+    typeId: devices.find((d) => d.id === id)?.typeId ?? "",
+  };
   const set = (id: string, change: Partial<Row>) => setRows({ ...rows, [id]: { ...row(id), ...change } });
   const named = devices.filter((d) => row(d.id).name.trim() !== "");
 
@@ -20,7 +25,14 @@ export function FirstScanTable({ devices, onDone }: Props) {
     setBusy(true);
     setProblems([]);
     try {
-      onDone(await keepDevices(named.map((d) => ({ id: d.id, name: row(d.id).name.trim(), watched: row(d.id).watched }))));
+      onDone(
+        await keepDevices(
+          named.map((d) => {
+            const { name, watched, typeId } = row(d.id);
+            return { id: d.id, name: name.trim(), watched, typeId: typeId || null };
+          }),
+        ),
+      );
       setRows({});
     } catch (cause: unknown) {
       setProblems(cause instanceof ApiError && cause.messages.length > 0 ? cause.messages : [messageOf(cause)]);
@@ -44,6 +56,7 @@ export function FirstScanTable({ devices, onDone }: Props) {
             <th>Reports itself as</th>
             <th>IP address</th>
             <th>Name</th>
+            <th>Type</th>
             <th>Watch</th>
           </tr>
         </thead>
@@ -71,6 +84,14 @@ export function FirstScanTable({ devices, onDone }: Props) {
                     placeholder="Type a name"
                     value={row(device.id).name}
                     onChange={(e) => set(device.id, { name: e.target.value })}
+                  />
+                </td>
+                <td>
+                  <TypeSelect
+                    label={`Type for ${ip}`}
+                    types={types}
+                    value={row(device.id).typeId}
+                    onChange={(typeId) => set(device.id, { typeId })}
                   />
                 </td>
                 <td>

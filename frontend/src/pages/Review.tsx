@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { type ReviewList, getReview, messageOf } from "../api";
 import { FirstScanTable } from "../components/FirstScanTable";
 import { ReviewCard } from "../components/ReviewCard";
@@ -23,6 +24,9 @@ export function Review() {
             {review.new} new, {review.notRecognized} not recognized
           </span>
         )}
+        <Link className="button push" to="/devices">
+          Back to Devices
+        </Link>
       </div>
       <p className="muted">
         A device is new when its hardware address has not been on this network before. Nothing here is blocked or
@@ -39,10 +43,10 @@ export function Review() {
           <p>Nothing to review. Each new device appears here when the monitor first sees it.</p>
         </div>
       ) : review.firstScan ? (
-        <FirstScanTable devices={review.devices} onDone={setReview} />
+        <FirstScanTable devices={review.devices} types={review.types} onDone={setReview} />
       ) : (
         review.devices.map((device) => (
-          <ReviewCard key={device.id} device={device} keptDevices={review.keptDevices} onDone={setReview} />
+          <ReviewCard key={device.id} device={device} keptDevices={review.keptDevices} types={review.types} onDone={setReview} />
         ))
       )}
     </main>

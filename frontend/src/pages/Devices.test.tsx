@@ -14,6 +14,7 @@ function row(overrides: Record<string, unknown>) {
     review_state: "kept",
     watched: true,
     down_after_minutes: null,
+    type_id: null,
     ip_address: "192.168.1.1",
     hardware_address: "74:83:c2:10:00:01",
     maker: "Ubiquiti",
@@ -47,7 +48,7 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function stubList(body: unknown = { devices: ROWS, counts: COUNTS, wifi_read_at: null }) {
+function stubList(body: unknown = { devices: ROWS, counts: COUNTS, wifi_read_at: null, types: [], typed: false }) {
   const fetchMock = vi.fn(async (_url: string) => reply(200, body));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -80,11 +81,12 @@ it("shows each device's name, state, IP address, maker, watched, last seen and 7
   renderPage();
 
   await screen.findByRole("table");
-  expect(cells("Office printer")).toEqual(["Office printer", "▼ Down", "192.168.1.42", "Brother", "Watched", expect.any(String), "98.0%"]);
+  expect(cells("Office printer")).toEqual(["Office printer", "▼ Down", "192.168.1.42", "74:83:c2:10:00:01", "Brother", "Watched", expect.any(String), "98.0%"]);
   expect(cells("Thermostat")).toEqual([
     "ThermostatDown after 10 minutes",
     "● Up",
     "192.168.1.1",
+    "74:83:c2:10:00:01",
     "ecobee",
     "Watched",
     "Now",
@@ -95,6 +97,7 @@ it("shows each device's name, state, IP address, maker, watched, last seen and 7
     "Unnamed devicePrivate address",
     "◆ New",
     "192.168.1.97",
+    "74:83:c2:10:00:01",
     "Unknown",
     "Not watched",
     "Now",
@@ -140,7 +143,7 @@ it("searches by name, IP or hardware address", async () => {
 });
 
 it("says when no device matches", async () => {
-  stubList({ devices: [], counts: COUNTS, wifi_read_at: null });
+  stubList({ devices: [], counts: COUNTS, wifi_read_at: null, types: [], typed: false });
   renderPage();
 
   expect(await screen.findByText("No device matches.")).toBeTruthy();
@@ -175,7 +178,7 @@ it("says Now only for a device that answered the last check", async () => {
       row({ id: "b", name: "Sonos Connect", last_seen_at: seen, answered_last_check: false }),
     ],
     counts: { ...COUNTS, all: 2 },
-    wifi_read_at: null,
+    wifi_read_at: null, types: [], typed: false,
   });
   renderPage();
 
@@ -190,7 +193,7 @@ it("shows the WiFi network once the controller has been read", async () => {
   stubList({
     devices: [row({ id: "a", name: "Lamp", ssid: "IoT" }), row({ id: "b", name: "Switch" })],
     counts: { ...COUNTS, all: 2 },
-    wifi_read_at: new Date().toISOString(),
+    wifi_read_at: new Date().toISOString(), types: [], typed: false,
   });
   renderPage();
 
@@ -206,7 +209,7 @@ it("says when the WiFi networks are old", async () => {
   stubList({
     devices: [row({ id: "a", name: "Lamp", ssid: "IoT" })],
     counts: { ...COUNTS, all: 1 },
-    wifi_read_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+    wifi_read_at: new Date(Date.now() - 60 * 60_000).toISOString(), types: [], typed: false,
   });
   renderPage();
 
@@ -214,9 +217,63 @@ it("says when the WiFi networks are old", async () => {
 });
 
 it("has no WiFi column when no controller is set up", async () => {
-  stubList({ devices: [row({ id: "a", name: "Lamp" })], counts: { ...COUNTS, all: 1 }, wifi_read_at: null });
+  stubList({ devices: [row({ id: "a", name: "Lamp" })], counts: { ...COUNTS, all: 1 }, wifi_read_at: null, types: [], typed: false });
   renderPage();
 
   await screen.findByRole("table");
   expect(screen.queryByText("WiFi")).toBeNull();
+});
+
+const TYPES = [
+  { id: "t-infra", name: "Infrastructure" },
+  { id: "t-media", name: "Media" },
+];
+
+const TYPED = {
+  devices: [
+    row({ id: "a", name: "Living room TV", type_id: "t-media", hardware_address: "aa:bb:cc:00:00:02" }),
+    row({ id: "b", name: "Lamp" }),
+    row({ id: "c", name: "Switch", type_id: "t-infra" }),
+  ],
+  counts: COUNTS,
+  wifi_read_at: null,
+  types: TYPES,
+  typed: true,
+};
+
+function headings(): string[] {
+  return Array.from(document.querySelectorAll(".type-row th"), (th) => th.textContent ?? "");
+}
+
+it("splits the list into sections by type, with Other last, and shows one type alone", async () => {
+  stubList(TYPED);
+  renderPage();
+
+  await screen.findByRole("table");
+  expect(headings()).toEqual(["Infrastructure 1", "Media 1", "Other 1"]);
+
+  const group = screen.getByRole("group", { name: "Filter by type" });
+  fireEvent.click(within(group).getByRole("button", { name: "Media 1" }));
+  expect(headings()).toEqual(["Media 1"]);
+  expect(screen.queryByRole("link", { name: "Lamp" })).toBeNull();
+});
+
+it("copies the devices shown as tab-separated text, over plain http too", async () => {
+  let copied = "";
+  document.execCommand = vi.fn(() => {
+    copied = (document.querySelector("textarea") as HTMLTextAreaElement).value;
+    return true;
+  });
+  stubList(TYPED);
+  renderPage();
+
+  await screen.findByRole("table");
+  fireEvent.click(within(screen.getByRole("group", { name: "Filter by type" })).getByRole("button", { name: "Media 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy list" }));
+
+  expect((await screen.findByText("Copied 1 device.")).getAttribute("role")).toBe("status");
+  const [head, first, ...rest] = copied.split("\n");
+  expect(head?.split("\t").slice(0, 5)).toEqual(["Device", "Type", "State", "IP address", "MAC address"]);
+  expect(first?.split("\t").slice(0, 5)).toEqual(["Living room TV", "Media", "up", "192.168.1.1", "aa:bb:cc:00:00:02"]);
+  expect(rest).toEqual([]);
 });

@@ -17,6 +17,12 @@ const AFTER: Record<string, string> = {
   rejoin: "it rejoined",
   dns_failing: "it counted as failing",
   dns_working: "it worked again",
+  health_stopped: "it counted as stopped",
+  health_returned: "they returned",
+  wan_down: "it counted as down",
+  wan_router: "it counted as down",
+  wan_poor: "it counted as poor",
+  wan_over: "it was over",
 };
 
 function delay(seconds: number): string {

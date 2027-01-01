@@ -287,16 +287,16 @@ def send_quiet_hours_summary(
             alert.channel_note = posted_note
         else:
             alert.channel_note = f"Held for quiet hours. {note}"
-            if unreachable and _about_dns(session, alert):
+            if unreachable and _tried_again(session, alert):
                 alert.retry_until = now + RETRY_FOR
                 alert.channel_note += " Outpost will try again."
     session.flush()
     return held
 
 
-def _about_dns(session: Session, alert: Alert) -> bool:
+def _tried_again(session: Session, alert: Alert) -> bool:
     entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
-    return entry is not None and entry.kind == "dns_changed"
+    return entry is not None and entry.kind in ("dns_changed", "health_changed", "wan_changed")
 
 
 class Destination(BaseModel):

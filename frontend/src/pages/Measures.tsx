@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { type AlertTiming, type DiscordFigures, getMeasures, type Measures as Figures, messageOf } from "../api";
 import { MeasureTile } from "../components/MeasureTile";
-import { clock, duration, minutesSince, plural, seconds, shortDate, when } from "../format";
+import { clock, plural, seconds, shortDate, when } from "../format";
+import { usePoll } from "../usePoll";
 
 function timingValue(timing: AlertTiming): string {
   return timing.medianSeconds === null ? "None" : seconds(timing.medianSeconds);
@@ -15,11 +16,6 @@ function timingReason(timing: AlertTiming, what: string, from: string): string {
 function noDataReason(periods: number): string {
   if (periods === 0) return "The monitor was never off or cut off from the router.";
   return `Across ${plural(periods, "period")} off or cut off from the router.`;
-}
-
-function waitingReason(oldest: string | null): string {
-  if (oldest === null) return "No new devices are waiting.";
-  return `Oldest has waited ${duration(minutesSince(oldest))}. Not recognized devices are not counted.`;
 }
 
 function postedReason(posted: AlertTiming): string {
@@ -69,7 +65,8 @@ function DiscordTiles({ figures }: { figures: DiscordFigures }) {
 
 type View ={ kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; figures: Figures };
 
-/** "How it is doing, last 30 days": the five figures on Settings (R60). */
+/** How well Outpost itself has done: R60's figures, at the foot of Activity. Devices shows how
+ *  many wait for review (PRD-0007 R20), so that one is not repeated here. */
 export function Measures() {
   const [view, setView] = useState<View>({ kind: "loading" });
 
@@ -82,15 +79,21 @@ export function Measures() {
       live = false;
     };
   }, []);
+  usePoll(() => {
+    // A failed read leaves the figures as they were; the next one may work.
+    getMeasures()
+      .then((figures) => setView({ kind: "ready", figures }))
+      .catch(() => {});
+  });
 
   return (
     <section className="card" aria-labelledby="s-measures" aria-busy={view.kind === "loading"}>
-      <h2 id="s-measures">How it is doing, last 30 days</h2>
+      <h2 id="s-measures">Outpost performance, last 30 days</h2>
       {view.kind === "loading" && <p className="muted">Loading the figures…</p>}
       {view.kind === "failed" && <p role="alert">The figures could not be loaded: {view.message}</p>}
       {view.kind === "ready" && (
         <>
-          <div className="tiles five">
+          <div className="tiles">
             <MeasureTile
               title="Time to a Down alert"
               value={timingValue(view.figures.downAlert)}
@@ -111,16 +114,8 @@ export function Measures() {
               value={`${view.figures.noDataMinutes} min`}
               reason={noDataReason(view.figures.noDataPeriods)}
             />
-            <MeasureTile
-              title="Waiting for review"
-              value={String(view.figures.waitingForReview)}
-              reason={waitingReason(view.figures.oldestWaitingSince)}
-            />
           </div>
           {view.figures.discord !== null && <DiscordTiles figures={view.figures.discord} />}
-          <p className="small muted" style={{ marginTop: 10 }}>
-            No targets are set yet. They are set after 30 days of real use.
-          </p>
         </>
       )}
     </section>

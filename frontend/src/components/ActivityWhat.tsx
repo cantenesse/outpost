@@ -22,6 +22,25 @@ export function ActivityWhat({ entry }: { entry: ActivityEntry }) {
       <span className="badge down">DNS failing</span>
     );
   }
+  if (entry.kind === "health_changed") {
+    return entry.state === "returned" ? (
+      <span className="badge up">Readings back</span>
+    ) : (
+      <span className="badge down">No readings</span>
+    );
+  }
+  if (entry.kind === "wan_changed") {
+    const words: Record<string, string> = {
+      working: "Internet works",
+      router_unreachable: "Router silent",
+      poor: "Poor internet",
+    };
+    return (
+      <span className={`badge ${entry.state === "working" ? "up" : "down"}`}>
+        {words[entry.state ?? ""] ?? "Internet down"}
+      </span>
+    );
+  }
   if (entry.kind === "no_data") return <span className="badge no_data">No data</span>;
   if (entry.kind === "ip_changed") return <span className="tag plain">IP changed</span>;
   if (entry.kind === "daily_summary") return <span className="tag plain">Daily summary</span>;

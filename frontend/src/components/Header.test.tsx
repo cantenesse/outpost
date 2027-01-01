@@ -40,7 +40,7 @@ it("names Network as the current module", () => {
   expect(modules[0]?.textContent).toBe("Module: Network");
 });
 
-it("lists no other module", () => {
+it("lists no other module while WAN is off", () => {
   renderAt("/");
   const header = screen.getByRole("banner");
   expect(header.textContent?.match(/Module:/g)).toHaveLength(1);
@@ -48,7 +48,7 @@ it("lists no other module", () => {
   expect(within(header).queryByRole("button", { name: /module/i })).toBeNull();
   expect(within(header).queryByRole("listbox")).toBeNull();
   const links = within(screen.getByRole("navigation", { name: "Network" })).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["Overview", "Devices", "Review", "Chat", "Activity", "Settings"]);
+  expect(links.map((link) => link.textContent)).toEqual(["Overview", "Devices", "Chat", "Activity", "Settings"]);
 });
 
 it("marks the current page", () => {
@@ -57,7 +57,7 @@ it("marks the current page", () => {
   expect(screen.getByRole("link", { name: "Overview" }).className).toBe("");
 });
 
-function monitorReply(discordUnreachableSince: string | null) {
+function monitorReply(discordUnreachableSince: string | null, more: object = {}) {
   const body = {
     status: "checking",
     range_found: "192.168.1.0/24",
@@ -66,6 +66,7 @@ function monitorReply(discordUnreachableSince: string | null) {
     last_check_finished_at: "2026-12-23T18:59:48Z",
     seconds_since_last_check: 12,
     discord_unreachable_since: discordUnreachableSince,
+    ...more,
   };
   vi.stubGlobal(
     "fetch",
@@ -98,4 +99,26 @@ it("signs out", () => {
   renderAt("/", onSignOut);
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(onSignOut).toHaveBeenCalledOnce();
+});
+
+it("marks Devices with how many new devices wait for review", async () => {
+  monitorReply(null, { new_devices: 2 });
+  renderAt("/review");
+  const link = await screen.findByRole("link", { name: "Devices, 2 new to review" });
+  expect(link.textContent).toBe("Devices (2)");
+  expect(link.className).toBe("on waiting");
+  expect(link.getAttribute("href")).toBe("/devices");
+});
+
+it("offers WAN as a module once it is on, with its own pages", async () => {
+  monitorReply(null, { wan: true });
+  renderAt("/");
+  fireEvent.change(await screen.findByLabelText("Module:"), { target: { value: "wan" } });
+  const nav = await screen.findByRole("navigation", { name: "WAN" });
+  const links = within(nav).getAllByRole("link");
+  expect(links.map((link) => link.textContent)).toEqual(["Overview", "Activity", "Settings"]);
+  expect(links[0]?.getAttribute("href")).toBe("/wan");
+  // A page both share keeps the module.
+  fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+  expect(screen.getByRole("navigation", { name: "WAN" })).toBeTruthy();
 });

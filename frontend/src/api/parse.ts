@@ -58,3 +58,15 @@ export function oneOf<T extends string>(o: Json, key: string, allowed: readonly 
   if (found === undefined) throw new ReplyError(key);
   return found;
 }
+
+export function strings(o: Json, key: string): string[] {
+  const value = o[key];
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new ReplyError(key);
+  return value as string[];
+}
+
+export function numsOrNull(o: Json, key: string): (number | null)[] {
+  const value = o[key];
+  if (!Array.isArray(value) || value.some((v) => v !== null && typeof v !== "number")) throw new ReplyError(key);
+  return value as (number | null)[];
+}

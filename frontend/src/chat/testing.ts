@@ -72,6 +72,8 @@ export function devicePage(id: string, mutedUntil: string | null) {
     state_since: now,
     down_after_minutes: null,
     down_after_default: 3,
+    type_id: null,
+    types: [],
     muted_until: mutedUntil,
     first_seen_at: now,
     last_seen_at: now,

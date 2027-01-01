@@ -1,5 +1,5 @@
 import { request } from "./client";
-import { type Json, bool, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
+import { type Json, bool, num, numOrNull, oneOf, rec, str, strings, strOrNull } from "./parse";
 
 /** Integrations set up in Settings (PRD-0003), and the DNS check's card on Overview. */
 
@@ -15,6 +15,31 @@ export type DnsConfig = {
 
 export type UnifiConfig = { url: string; username: string; site: string; verify_tls: boolean };
 
+export type PiholeConfig = { url: string; verify_tls: boolean };
+
+export type InfluxConfig = {
+  url: string;
+  org: string;
+  bucket: string;
+  host: string;
+  interface: string;
+  alert_minutes: number;
+  verify_tls: boolean;
+};
+
+export type WanConfig = {
+  /** Null: the router the monitor finds. */
+  router: string | null;
+  targets: string[];
+  latency_ms: number;
+  loss_percent: number;
+  poor_minutes: number;
+  /** Null: only when asked. */
+  speed_hours: number | null;
+};
+
+export type RouterConfig = { url: string; port: string };
+
 export type Integration<C> = {
   enabled: boolean;
   /** Null until it is set up, and after Remove. */
@@ -28,7 +53,14 @@ export type Integration<C> = {
   note: string | null;
 };
 
-export type Integrations = { dns: Integration<DnsConfig>; unifi: Integration<UnifiConfig> };
+export type Integrations = {
+  dns: Integration<DnsConfig>;
+  unifi: Integration<UnifiConfig>;
+  pihole: Integration<PiholeConfig>;
+  influxdb: Integration<InfluxConfig>;
+  wan: Integration<WanConfig>;
+  router: Integration<RouterConfig>;
+};
 export type IntegrationTest = { id: string; finished: boolean; ok: boolean | null; text: string | null };
 
 function parseIntegration<C>(value: unknown, config: (o: Json) => C): Integration<C> {
@@ -61,6 +93,25 @@ export function parseIntegrations(body: unknown): Integrations {
       site: str(c, "site"),
       verify_tls: bool(c, "verify_tls"),
     })),
+    pihole: parseIntegration(o.pihole, (c) => ({ url: str(c, "url"), verify_tls: bool(c, "verify_tls") })),
+    influxdb: parseIntegration(o.influxdb, (c) => ({
+      url: str(c, "url"),
+      org: str(c, "org"),
+      bucket: str(c, "bucket"),
+      host: str(c, "host"),
+      interface: str(c, "interface"),
+      alert_minutes: num(c, "alert_minutes"),
+      verify_tls: bool(c, "verify_tls"),
+    })),
+    wan: parseIntegration(o.wan, (c) => ({
+      router: strOrNull(c, "router"),
+      targets: strings(c, "targets"),
+      latency_ms: num(c, "latency_ms"),
+      loss_percent: num(c, "loss_percent"),
+      poor_minutes: num(c, "poor_minutes"),
+      speed_hours: numOrNull(c, "speed_hours"),
+    })),
+    router: parseIntegration(o.router, (c) => ({ url: str(c, "url"), port: str(c, "port") })),
   };
 }
 

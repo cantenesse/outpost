@@ -11,10 +11,12 @@ import {
 import { clock, deviceName, shortDate, unknown, when } from "../format";
 import { PrivateAddressNote } from "./PrivateAddressNote";
 import { StateBadge } from "./StateBadge";
+import { TypeSelect } from "./TypeSelect";
 
 type Props = {
   device: ReviewDevice;
   keptDevices: ReviewList["keptDevices"];
+  types: ReviewList["types"];
   onDone: (review: ReviewList) => void;
 };
 
@@ -30,10 +32,11 @@ function timesOnNetwork(device: ReviewDevice): string {
 }
 
 /** One device in Review: what the monitor saw, and keep, merge or mark Not recognized (R24–R27, R30). */
-export function ReviewCard({ device, keptDevices, onDone }: Props) {
+export function ReviewCard({ device, keptDevices, types, onDone }: Props) {
   const [mode, setMode] = useState<Mode>("choose");
   const [name, setName] = useState("");
   const [watched, setWatched] = useState(true);
+  const [typeId, setTypeId] = useState(device.typeId ?? "");
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -58,7 +61,7 @@ export function ReviewCard({ device, keptDevices, onDone }: Props) {
       setProblems(["Give the device a name to keep it."]);
       return;
     }
-    void run(() => keepDevices([{ id: device.id, name: name.trim(), watched }]));
+    void run(() => keepDevices([{ id: device.id, name: name.trim(), watched, typeId: typeId || null }]));
   }
 
   function merge(event: FormEvent) {
@@ -140,6 +143,10 @@ export function ReviewCard({ device, keptDevices, onDone }: Props) {
               <div className="field">
                 <label htmlFor={`name-${device.id}`}>Name</label>
                 <input id={`name-${device.id}`} type="text" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor={`type-${device.id}`}>Type</label>
+                <TypeSelect id={`type-${device.id}`} types={types} value={typeId} onChange={setTypeId} />
               </div>
               <label className="toggle">
                 <input type="checkbox" checked={watched} onChange={(e) => setWatched(e.target.checked)} />

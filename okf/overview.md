@@ -15,7 +15,8 @@ status: draft
 Outpost watches the devices on one home network for one person. It finds every device by
 hardware address, tracks whether watched devices are up, alerts on outages and new devices,
 and answers questions about the network in chat. It answers only on the home network and
-behind a single password. Network is its first and only module (PRD-0001).
+behind a single password. Network is its first module (PRD-0001); WAN, which
+watches the internet connection, is optional (PRD-0007).
 
 # Layout
 

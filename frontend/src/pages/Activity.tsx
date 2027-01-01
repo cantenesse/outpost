@@ -15,6 +15,7 @@ import { ActivityUndo } from "../components/ActivityUndo";
 import { ActivityWhat } from "../components/ActivityWhat";
 import { AlertCell } from "../components/AlertCell";
 import { deviceName, when } from "../format";
+import { Measures } from "./Measures";
 
 const FILTER_WORDS: Record<ActivityFilter, string> = {
   all: "All",
@@ -181,6 +182,7 @@ export function Activity() {
           </>
         )}
       </section>
+      <Measures />
     </main>
   );
 }

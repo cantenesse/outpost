@@ -121,6 +121,24 @@ After a scan the router answered, the monitor reads the integrations that are on
   in `network_dns_state`, and sends its alerts through `send_alert`. The internet question is
   a new name each time ([why](learnings/a-dns-cache-hides-that-the-internet-is-gone.md)).
 
+- `pihole.py` reads Pi-hole 6's API (PRD-0005) once a minute, in its own transaction and on
+  one reused session. Only the latest figures are kept (`network_pihole_state`);
+  `pihole_page.py` matches addresses to devices when the page asks. Lookups by device and
+  domain names stay out of chat, Discord, Activity and logs.
+- `health.py` reads Telegraf's readings from InfluxDB 2 (`influx.py`, PRD-0006) once a
+  minute, the longer graph ranges less often. It keeps only the latest (`network_health_state`)
+  and alerts once when the newest reading is older than the chosen delay, once when readings
+  return. Time the monitor itself was not running does not count as silence.
+- `wan.py` is the WAN module (PRD-0007). `start_wan` runs three threads beside the scan loop,
+  each with its own sessions, and none holds a transaction open while it waits on the network:
+  pings every 30 seconds (`ping.py`, the system `ping`), the router's figures every minute
+  (`snmp.py`, net-snmp's tools, 64-bit counters, the community only ever in a private file) and
+  the speed test when it is due or asked for (`speed.py`, against Cloudflare, since Ookla's
+  program may not be redistributed). `judge` decides events from the rounds in memory: an outage
+  after 2 minutes, a poor connection when every outside address is bad in each third of the set
+  time. Its alerts use `retry=True`, so `retry_unsent` sends them once the internet is back.
+  `wan` and `router` are integration keys; the header offers the module while `wan` is on.
+
 Each works in its own savepoint, so one that fails leaves the device check recorded. An alert
 about DNS that ntfy never answered is tried again for a day (`retry_unsent`). The monitor and
 `discord` also wrap the process's name lookup (`backup_dns.py`), so ntfy and Discord are found
@@ -152,6 +170,12 @@ Away until the next check turns it Down, with the outage starting at the change.
 
 The UI screens are `frontend/src/pages/Overview.tsx`, `Devices.tsx`, `Device.tsx` and
 `Review.tsx`; the typed client is `frontend/src/api/devices.ts`.
+
+`network/types.py` holds device types (PRD-0004): the list in Settings and the import of a
+`MAC|name|type` file, which previews before it applies. A type change is a `device_changed`
+entry with `type_id`, so Undo covers it; Undo is refused once the old type is deleted. The
+Devices page builds its sections, type buttons and Copy list in the browser. Copy list falls
+back to `execCommand`, because `navigator.clipboard` does not exist over plain http.
 
 # Alerts
 
@@ -328,7 +352,8 @@ the 30 days before now: the median seconds from outage start (`after.since` on t
 entry) to `sent_at` over sent `down` and `repeated` alerts; the median from the device's
 `first_seen_at` to `sent_at` over sent `new_device` alerts; false alarms out of alerts sent;
 No data minutes clipped to the window; and New devices waiting (Not recognized excluded).
-Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.tsx`.
+Test alerts count nowhere. Activity shows them, but for the
+review backlog, in `frontend/src/pages/Measures.tsx`.
 
 `discord` (`read_discord_measures`, PRD-0002 R56) is null while Discord is not connected.
 Its window starts at the later of 30 days ago and `connected_at`. It holds: alerts posted
@@ -337,7 +362,7 @@ alerts held (alerts with a row queued in an unreachable period, which are left o
 posted) and the catch-ups; the longest unreachable period clipped to the window; and
 posted alerts handled in Discord, meaning a change with source `discord` and the alert's
 `alert_id`, or a Discord change to the same device after the post and before the device's
-next posted alert. Settings shows them as four tiles under "Discord, since …".
+next posted alert. Activity shows them as four tiles under "Discord, since …".
 
 # Daily summary
 

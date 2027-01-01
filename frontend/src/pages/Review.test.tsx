@@ -14,6 +14,7 @@ function device(overrides: Record<string, unknown>, address: Record<string, unkn
     on_network_now: true,
     first_seen_at: minutesAgo(30),
     last_seen_at: minutesAgo(0),
+    type_id: null,
     marked_not_recognized_at: null,
     times_on_network: [],
     addresses: [
@@ -52,7 +53,7 @@ const STRANGER = device(
   { hardware_address: "7c:9e:bd:55:01:3a", maker: null, reported_name: null, ssid: null, ip_address: "192.168.1.112" },
 );
 const KEPT = [{ id: "printer", name: "Office printer" }];
-const REVIEW = { devices: [STRANGER, SENSOR, PHONE], new: 2, not_recognized: 1, first_scan: false, kept_devices: KEPT };
+const REVIEW = { devices: [STRANGER, SENSOR, PHONE], new: 2, not_recognized: 1, first_scan: false, kept_devices: KEPT, types: [{ id: "iot", name: "IoT" }] };
 const AFTER = { ...REVIEW, devices: [STRANGER, PHONE], new: 1 };
 
 function reply(status: number, body: unknown): Response {
@@ -123,13 +124,14 @@ it("keeps a device only with a name, and asks whether to watch it", async () => 
   expect(posted(fetchMock)).toBeUndefined();
 
   fireEvent.change(within(sensor).getByLabelText("Name"), { target: { value: "Garage sensor" } });
+  fireEvent.change(within(sensor).getByLabelText("Type"), { target: { value: "iot" } });
   fireEvent.click(within(sensor).getByLabelText("Watch it: tell me when it goes down."));
   fireEvent.click(within(sensor).getByRole("button", { name: "Keep device" }));
 
   await waitFor(() => expect(screen.queryByRole("article", { name: /192\.168\.1\.83$/ })).toBeNull());
   expect(posted(fetchMock)).toEqual([
     "/api/v1/network/review/keep",
-    { devices: [{ id: "sensor", name: "Garage sensor", watched: false }] },
+    { devices: [{ id: "sensor", name: "Garage sensor", watched: false, type_id: "iot" }] },
   ]);
 });
 
@@ -195,13 +197,14 @@ it("after the first scan, keeps the named devices in one step", async () => {
   expect(keep.disabled).toBe(true);
 
   fireEvent.change(within(table).getByLabelText("Name for 192.168.1.83"), { target: { value: "Garage sensor" } });
+  fireEvent.change(within(table).getByLabelText("Type for 192.168.1.83"), { target: { value: "iot" } });
   fireEvent.click(within(table).getByLabelText("Watch 192.168.1.83"));
   fireEvent.click(within(table).getByRole("button", { name: "Keep 1 named device" }));
 
   await waitFor(() =>
     expect(posted(fetchMock)).toEqual([
       "/api/v1/network/review/keep",
-      { devices: [{ id: "sensor", name: "Garage sensor", watched: true }] },
+      { devices: [{ id: "sensor", name: "Garage sensor", watched: true, type_id: "iot" }] },
     ]),
   );
 });

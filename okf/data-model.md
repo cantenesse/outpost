@@ -88,6 +88,34 @@ it; an Undo copies it from the entry it undid.
 - `network_monitor_state.wifi_read_at`: when the controller was last read; null means never,
   and the web interface then has no WiFi column.
 
+`0019` (PRD-0006, Device Health): `influxdb` is an integration key; `network_health_state`
+holds one row (the latest figures as `data`, and when readings were last heard, watched and
+reported stopped), deleted when InfluxDB is turned off, removed or moved. Activity gains
+`health_changed`; alerts gain `health_stopped` and `health_returned`.
+
+`0020` (PRD-0007, WAN): `wan` and `router` are integration keys. `network_wan_pings` has one row
+per target and minute, with the sum of answer times so that minutes add up; `network_wan_speeds`
+one per finished speed test; `network_wan_router` bytes a second between two reads;
+`network_wan_events` the outages and poor connections, one open at most; `network_wan_state` one
+row, the latest. All but the last follow retention. Activity gains `wan_changed`; alerts gain
+`wan_down`, `wan_router`, `wan_poor` and `wan_over`.
+
+`0021`: `network_wan_router` gains `cpu`, `memory` and `ports`, `{port: [received, sent]}` in bytes a
+second, so a router with many ports still adds one row a minute.
+
+`0018` (PRD-0005, the Pi-hole page): `pihole` is an integration key, and
+`network_pihole_state` holds one row, the latest figures (`figures`, `read_at`, `tried_at`).
+It is deleted when Pi-hole is turned off, removed or moved to another address.
+
+`0017` (PRD-0004, device types):
+
+| Table | Migration | One row | Invariants |
+| --- | --- | --- | --- |
+| `network_device_types` | `0017` | A type the owner can give a device: `name`, `position` (the order on the Devices page). Starts with Infrastructure, Machines, Personal, Media and IoT | Unique `lower(name)` |
+
+`network_devices.type_id` points at it and is set to null when the type is deleted. Null shows
+as Other, which is not a row.
+
 # Retention
 
 `backend/app/network/retention.py` deletes, once a day from the monitor loop, history older

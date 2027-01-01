@@ -11,6 +11,7 @@ Once the daily summary's time has passed it writes the summary of the day before
 It is also what reads the integrations set up in Settings (PRD-0003): UniFi and the DNS check
 after each device check, and a Test within a few seconds of it being asked for. Each runs
 with a short time limit in its own savepoint, so one that fails leaves the check as it was.
+The WAN module (PRD-0007) runs beside the loop, in threads of its own (`wan.py`).
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
@@ -39,9 +40,12 @@ from app.network.checks import (
 )
 from app.network.dns_check import Probe, run_dns_check
 from app.network.dns_query import probe
+from app.network.health import read_health_if_due
 from app.network.integrations import (
+    PiholeSource,
     UnifiSource,
     note_result,
+    read_pihole_if_due,
     run_tests,
     take_over_environment,
 )
@@ -56,6 +60,7 @@ from app.network.scanner import (
     read_host_network,
 )
 from app.network.settings import read_settings
+from app.network.wan import start_wan
 from app.network.wifi import WifiSource, record_wifi
 
 log = logging.getLogger("app.network.monitor")
@@ -191,6 +196,7 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     host = find_host_network()
     scanner = build_scanner(host)
     unifi = UnifiSource()
+    pihole = PiholeSource()
     backup_dns.install()
     # The api applies migrations on start; until it has, the tables may not exist yet.
     while True:
@@ -203,6 +209,8 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         except SQLAlchemyError as error:
             log.warning("database not ready: %s", type(error).__name__)
             time.sleep(BEAT_SECONDS)
+    gateway = host.gateway if host is not None else None
+    start_wan(str(gateway) if gateway is not None else None, utc_now)
     log.info("started; range found %s", host.network if host else "nothing")
     last: TickResult | None = None
     while True:
@@ -210,6 +218,18 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         try:
             with Session(engine()) as session, session.begin():
                 run_tests(session, utc_now())
+            # Its own transaction, so a slow or broken Pi-hole never costs a scan (PRD-0005).
+            try:
+                with Session(engine()) as session, session.begin():
+                    read_pihole_if_due(session, pihole, utc_now())
+            except Exception as error:
+                # The type only: the text could name what was looked up.
+                log.warning("Pi-hole figures not recorded: %s", type(error).__name__)
+            try:
+                with Session(engine()) as session, session.begin():
+                    read_health_if_due(session, utc_now)
+            except Exception as error:
+                log.warning("Device Health not recorded: %s", type(error).__name__)
             with Session(engine()) as session, session.begin():
                 wifi: WifiSource | None = None
                 try:

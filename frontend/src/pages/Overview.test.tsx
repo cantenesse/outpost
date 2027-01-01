@@ -46,6 +46,7 @@ function row(overrides: Record<string, unknown>) {
     review_state: "kept",
     watched: true,
     down_after_minutes: null,
+    type_id: null,
     ip_address: "192.168.1.1",
     hardware_address: "74:83:c2:10:00:01",
     maker: "Ubiquiti",
@@ -64,10 +65,10 @@ const DEVICES = {
     row({ id: PRINTER_ID, name: "Office printer", state: "down", last_seen_at: minutesAgo(15), uptime_7d: 98 }),
     row({ id: "2", name: "Router" }),
   ],
-  wifi_read_at: null,
+  wifi_read_at: null, types: [], typed: false,
   counts: { all: 2, watched: 2, down: 1, away: 0, new: 0, not_recognized: 0 },
 };
-const NO_DEVICES = { devices: [], counts: { all: 0, watched: 0, down: 0, away: 0, new: 0, not_recognized: 0 }, wifi_read_at: null };
+const NO_DEVICES = { devices: [], counts: { all: 0, watched: 0, down: 0, away: 0, new: 0, not_recognized: 0 }, wifi_read_at: null, types: [], typed: false };
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

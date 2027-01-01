@@ -21,6 +21,9 @@ type Props = {
   body: () => IntegrationBody;
   onSaved: (all: Integrations) => void;
   children: ReactNode;
+  /** A part of another integration's card, shown under it. */
+  part?: ReactNode;
+  nested?: boolean;
 };
 
 type Result =
@@ -53,7 +56,8 @@ function Status({ integration }: { integration: Integration<unknown> }) {
 }
 
 /** What every integration's card shares: the switch, its status, Test, Save and Remove (R1 to R8). */
-export function IntegrationCard({ id, title, about, integration, body, onSaved, children }: Props) {
+export function IntegrationCard({ id, title, about, integration, body, onSaved, children, part, nested }: Props) {
+  const Heading = nested ? "h4" : "h3";
   const [on, setOn] = useState(integration.enabled);
   const [result, setResult] = useState<Result>({ kind: "idle" });
   const saved = integration.config !== null;
@@ -89,9 +93,9 @@ export function IntegrationCard({ id, title, about, integration, body, onSaved, 
     });
 
   return (
-    <section className="card" aria-labelledby={`i-${id}`}>
+    <section className={nested ? "part" : "card"} aria-labelledby={`i-${id}`}>
       <div className="title-row">
-        <h3 id={`i-${id}`}>{title}</h3>
+        <Heading id={`i-${id}`}>{title}</Heading>
         <label className="toggle push">
           <input
             type="checkbox"
@@ -163,6 +167,7 @@ export function IntegrationCard({ id, title, about, integration, body, onSaved, 
             </p>
           ))}
       </div>
+      {part}
     </section>
   );
 }

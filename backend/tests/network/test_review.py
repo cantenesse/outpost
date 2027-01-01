@@ -3,7 +3,7 @@ device that keeps its history, and keep a Not recognized device listed with its 
 network (R3, R24–R30)."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -359,3 +359,23 @@ def test_marking_an_unknown_device_is_not_found(signed_in):
     response = signed_in.post(f"/api/v1/network/devices/{uuid4()}/not-recognized")
 
     assert response.status_code == 404
+
+
+def test_keeping_a_device_can_give_it_a_type_and_undo_takes_it_back(first_scan, confirmed):
+    ids = review_ids(first_scan)
+    types = first_scan.get(REVIEW).json()["types"]
+    assert [t["name"] for t in types][:1] == ["Infrastructure"]
+    item = {"id": ids[SENSOR], "name": "Garage sensor", "watched": False}
+
+    gone = first_scan.post(KEEP, json={"devices": [item | {"type_id": str(uuid4())}]})
+    assert gone.status_code == 422
+    kept = first_scan.post(KEEP, json={"devices": [item | {"type_id": types[0]["id"]}]})
+
+    assert kept.status_code == 200
+    device = confirmed.get(Device, UUID(ids[SENSOR]))
+    assert str(device.type_id) == types[0]["id"]
+    entry = confirmed.scalars(select(Activity).where(Activity.kind == "device_kept")).one()
+    undone = first_scan.post(f"/api/v1/network/activity/{entry.id}/undo")
+    assert undone.status_code in (200, 201)
+    confirmed.refresh(device)
+    assert (device.type_id, device.review_state) == (None, "new")

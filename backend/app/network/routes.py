@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
@@ -48,26 +49,42 @@ from app.network.devices import (
     update_device,
 )
 from app.network.dns_check import DnsCard, DnsOff, mute_dns, read_dns_card
+from app.network.health import HealthPage, Span, read_health_page
 from app.network.integrations import (
     DnsBody,
     DnsSave,
+    InfluxBody,
+    InfluxSave,
     IntegrationInvalid,
     IntegrationNotFound,
     IntegrationsRead,
     Key,
+    PiholeBody,
+    PiholeSave,
+    RouterBody,
+    RouterSave,
     TestRead,
     UnifiBody,
     UnifiSave,
+    WanBody,
+    WanSave,
     read_integrations,
     read_test,
     remove_integration,
     request_test,
     save_dns,
+    save_influx,
+    save_pihole,
+    save_router,
     save_unifi,
+    save_wan,
+    wan_config,
 )
 from app.network.measures import Measures, read_measures
+from app.network.models import Device
 from app.network.monitor import heartbeat_gap
 from app.network.notifier import Notifier
+from app.network.pihole_page import PiholePage, read_pihole_page
 from app.network.review import (
     KeepRequest,
     MergeRequest,
@@ -83,6 +100,21 @@ from app.network.settings import (
     update_settings,
     validate_range,
 )
+from app.network.types import (
+    ImportFile,
+    ImportResult,
+    TypeInvalid,
+    TypeList,
+    TypeMove,
+    TypeName,
+    TypeNotFound,
+    add_type,
+    delete_type,
+    import_types,
+    move_type,
+    read_types,
+    rename_type,
+)
 from app.network.undo import (
     UndoNotFound,
     UndoResult,
@@ -90,6 +122,7 @@ from app.network.undo import (
     record_undo_in_chat,
     undo_change,
 )
+from app.network.wan import WanPage, read_wan_page, request_speed_test
 
 
 class MonitorStatus(BaseModel):
@@ -103,6 +136,10 @@ class MonitorStatus(BaseModel):
     # Since when Discord has not been reachable, for the notice under the header
     # (PRD-0002 R50); null while it is, or while Discord is not connected.
     discord_unreachable_since: datetime | None
+    # New devices waiting for review, for the mark on Devices (PRD-0007 R20).
+    new_devices: int = 0
+    # Whether to offer the WAN module in the header (PRD-0007 R2).
+    wan: bool = False
 
 
 class RangeConfirm(BaseModel):
@@ -141,6 +178,11 @@ def read_monitor_status(session: Session, now: datetime) -> MonitorStatus:
             max(0, int((now - finished).total_seconds())) if finished is not None else None
         ),
         discord_unreachable_since=unreachable_since(session),
+        new_devices=session.scalar(
+            select(func.count()).select_from(Device).where(Device.review_state == "new")
+        )
+        or 0,
+        wan=wan_config(session) is not None,
     )
 
 
@@ -254,6 +296,62 @@ def post_mute(
 ) -> DeviceDetail:
     with device_errors():
         return mute_device(session, device_id, body.minutes, datetime.now(UTC), "web")
+
+
+# --- Device types (PRD-0004) -----------------------------------------------------------------
+
+
+@contextmanager
+def type_errors() -> Iterator[None]:
+    try:
+        yield
+    except TypeNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such device type") from error
+    except TypeInvalid as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.get("/device-types")
+def get_device_types(session: Session = Depends(get_session)) -> TypeList:
+    return read_types(session)
+
+
+@router.post("/device-types", status_code=status.HTTP_201_CREATED)
+def post_device_type(body: TypeName, session: Session = Depends(get_session)) -> TypeList:
+    with type_errors():
+        return add_type(session, body.name)
+
+
+@router.post("/device-types/import/preview")
+def post_import_preview(body: ImportFile, session: Session = Depends(get_session)) -> ImportResult:
+    return import_types(session, body.text, datetime.now(UTC), "web", apply=False)
+
+
+@router.post("/device-types/import")
+def post_import(body: ImportFile, session: Session = Depends(get_session)) -> ImportResult:
+    return import_types(session, body.text, datetime.now(UTC), "web", apply=True)
+
+
+@router.patch("/device-types/{type_id}")
+def patch_device_type(
+    type_id: UUID, body: TypeName, session: Session = Depends(get_session)
+) -> TypeList:
+    with type_errors():
+        return rename_type(session, type_id, body.name)
+
+
+@router.post("/device-types/{type_id}/move")
+def post_move_type(
+    type_id: UUID, body: TypeMove, session: Session = Depends(get_session)
+) -> TypeList:
+    with type_errors():
+        return move_type(session, type_id, body.direction)
+
+
+@router.delete("/device-types/{type_id}")
+def delete_device_type(type_id: UUID, session: Session = Depends(get_session)) -> TypeList:
+    with type_errors():
+        return delete_type(session, type_id)
 
 
 @router.get("/review")
@@ -401,6 +499,82 @@ def put_unifi(sent: Any = Body(), session: Session = Depends(get_session)) -> In
     body = _with_secret(UnifiSave, sent)
     with integration_errors():
         return save_unifi(session, body, datetime.now(UTC))
+
+
+@router.put("/integrations/pihole")
+def put_pihole(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(PiholeSave, sent)
+    with integration_errors():
+        return save_pihole(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/pihole/test", status_code=status.HTTP_202_ACCEPTED)
+def post_pihole_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(PiholeBody, sent)
+    with integration_errors():
+        return request_test(session, "pihole", body, datetime.now(UTC))
+
+
+@router.put("/integrations/influxdb")
+def put_influxdb(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(InfluxSave, sent)
+    with integration_errors():
+        return save_influx(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/influxdb/test", status_code=status.HTTP_202_ACCEPTED)
+def post_influxdb_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(InfluxBody, sent)
+    with integration_errors():
+        return request_test(session, "influxdb", body, datetime.now(UTC))
+
+
+@router.put("/integrations/wan")
+def put_wan(body: WanSave, session: Session = Depends(get_session)) -> IntegrationsRead:
+    return save_wan(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/wan/test", status_code=status.HTTP_202_ACCEPTED)
+def post_wan_test(body: WanBody, session: Session = Depends(get_session)) -> TestRead:
+    return request_test(session, "wan", body, datetime.now(UTC))
+
+
+@router.put("/integrations/router")
+def put_router(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(RouterSave, sent)
+    with integration_errors():
+        return save_router(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/router/test", status_code=status.HTTP_202_ACCEPTED)
+def post_router_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(RouterBody, sent)
+    with integration_errors():
+        return request_test(session, "router", body, datetime.now(UTC))
+
+
+@router.get("/wan")
+def get_wan(span: Span = "24h", session: Session = Depends(get_session)) -> WanPage:
+    return read_wan_page(session, span, datetime.now(UTC))
+
+
+@router.post("/wan/speed-test", status_code=status.HTTP_202_ACCEPTED)
+def post_speed_test(session: Session = Depends(get_session)) -> WanPage:
+    """Ask the monitor for a speed test now (PRD-0007 R5)."""
+    now = datetime.now(UTC)
+    if not request_speed_test(session, now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The WAN module is off")
+    return read_wan_page(session, "24h", now)
+
+
+@router.get("/device-health")
+def get_device_health(span: Span = "6h", session: Session = Depends(get_session)) -> HealthPage:
+    return read_health_page(session, span, datetime.now(UTC))
+
+
+@router.get("/pihole")
+def get_pihole(session: Session = Depends(get_session)) -> PiholePage:
+    return read_pihole_page(session)
 
 
 @router.delete("/integrations/{key}")

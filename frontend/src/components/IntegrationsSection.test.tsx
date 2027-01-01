@@ -43,16 +43,16 @@ function stub(answer: (call: Call) => [number, unknown], first: object = { dns: 
   const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const call = { method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined };
-    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify(first));
+    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify({ pihole: OFF, influxdb: OFF, wan: OFF, router: OFF, ...first }));
     calls.push(call);
     const [status, body] = answer(call);
-    return new Response(JSON.stringify(body), { status });
+    return new Response(JSON.stringify(status === 200 && "dns" in (body as object) ? { pihole: OFF, influxdb: OFF, wan: OFF, router: OFF, ...(body as object) } : body), { status });
   });
   return calls;
 }
 
 async function card(name: string) {
-  render(<IntegrationsSection discord={null} />);
+  render(<IntegrationsSection />);
   return within(await screen.findByRole("region", { name }));
 }
 
@@ -70,7 +70,7 @@ it("shows each integration off, with no settings until it is turned on", async (
 
   expect(dns.getByLabelText("DNS server")).toBeTruthy();
   expect(calls).toEqual([]);
-  expect(screen.getByText("Not connected")).toBeTruthy();
+  expect(screen.queryByText("Discord")).toBeNull();
 });
 
 it("saves the DNS check as typed", async () => {
@@ -162,4 +162,52 @@ it("gives up on a test when the monitor never answers", async () => {
   stub(({ method }) => [method === "POST" ? 202 : 200, { id: "t1", finished: false, ok: null, text: null }]);
 
   expect((await testIntegration("dns", { config: {} }, async () => {})).ok).toBe(false);
+});
+
+it("saves Pi-hole with its app password, which is not kept on screen", async () => {
+  const saved = {
+    ...OFF,
+    enabled: true,
+    status: "waiting",
+    secret_saved_at: "2026-12-31T12:00:00Z",
+    config: { url: "http://192.168.1.2", verify_tls: true },
+  };
+  const calls = stub(() => [200, { dns: OFF, unifi: OFF, pihole: saved, influxdb: OFF, wan: OFF, router: OFF }]);
+  const pihole = await card("Pi-hole");
+  fireEvent.click(pihole.getByRole("switch", { name: /, Pi-hole/ }));
+  fireEvent.change(pihole.getByLabelText("Pi-hole address"), { target: { value: "http://192.168.1.2" } });
+  fireEvent.change(pihole.getByLabelText("App password"), { target: { value: "not-real" } });
+  fireEvent.click(pihole.getByRole("button", { name: "Save" }));
+  expect(pihole.getByRole("region", { name: "Device Health" })).toBeTruthy();
+
+  await waitFor(() => expect(pihole.getByText(/Saved\./)).toBeTruthy());
+  expect(calls[0]).toEqual({
+    method: "PUT",
+    url: `${BASE}/pihole`,
+    body: { enabled: true, config: { url: "http://192.168.1.2", verify_tls: true }, password: "not-real" },
+  });
+  expect((pihole.getByLabelText("App password") as HTMLInputElement).value).toBe("");
+});
+
+it("saves WAN with its addresses as a list and a blank speed test as none", async () => {
+  const calls = stub(() => [200, { dns: OFF, unifi: OFF }]);
+  const wan = await card("WAN");
+  fireEvent.click(wan.getByRole("switch", { name: /, WAN$/ }));
+  fireEvent.change(wan.getByLabelText("Internet addresses to ping"), { target: { value: "1.1.1.1 9.9.9.9" } });
+  fireEvent.change(wan.getByLabelText("Speed test every"), { target: { value: "" } });
+  fireEvent.click(wan.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]?.url).toBe(`${BASE}/wan`);
+  expect(calls[0]?.body).toEqual({
+    enabled: true,
+    config: {
+      router: null,
+      targets: ["1.1.1.1", "9.9.9.9"],
+      latency_ms: 100,
+      loss_percent: 5,
+      poor_minutes: 5,
+      speed_hours: null,
+    },
+  });
 });

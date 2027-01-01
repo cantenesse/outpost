@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.chat.models import ChatMessage
 from app.network.checks import display_name
 from app.network.devices import Source, record_change, set_watched
-from app.network.models import Activity, Alert, Device
+from app.network.models import Activity, Alert, Device, DeviceType
 
 # Entries that set values on a device or on one of its alerts, and so can be undone.
 UNDOABLE_KINDS = (
@@ -46,6 +46,7 @@ FIELD_WORDS = {
     "watched": "watched setting",
     "down_after_minutes": "down-after time",
     "muted_until": "mute",
+    "type_id": "type",
     # An alert's value, not the device's: the entry's `alert_id` says which alert.
     "false_alarm_at": "false alarm",
 }
@@ -53,6 +54,7 @@ ALERT_FIELDS = ("false_alarm_at",)
 
 REMOVED = "Undo is no longer available: the device was removed."
 ALERT_GONE = "Undo is no longer available: the alert is no longer kept."
+TYPE_GONE = "Undo is no longer available: the device type was deleted."
 NOT_UNDOABLE = "This entry is not a change that can be undone."
 
 
@@ -168,6 +170,8 @@ def _listed_in_chat(session: Session, activity_id: UUID) -> bool:
 
 def _current(device: Device, alert: Alert | None, key: str) -> Any:
     value = getattr(alert if key in ALERT_FIELDS else device, key)
+    if isinstance(value, UUID):
+        return str(value)
     return value.isoformat() if isinstance(value, datetime) else value
 
 
@@ -179,6 +183,8 @@ def _restore(
     elif key in ("muted_until", "false_alarm_at"):
         target = alert if key in ALERT_FIELDS else device
         setattr(target, key, datetime.fromisoformat(value) if value is not None else None)
+    elif key == "type_id":
+        device.type_id = UUID(value) if value is not None else None
     else:
         setattr(device, key, value)
 
@@ -202,6 +208,9 @@ def undo_change(session: Session, activity_id: UUID, now: datetime, source: Sour
     alert = session.get(Alert, entry.alert_id) if entry.alert_id is not None else None
     if alert is None and any(key in ALERT_FIELDS for key in restore):
         raise UndoUnavailable(ALERT_GONE)
+    old_type = restore.get("type_id")
+    if old_type is not None and session.get(DeviceType, UUID(old_type)) is None:
+        raise UndoUnavailable(TYPE_GONE)
     current = {key: _current(device, alert, key) for key in restore}
     for key, value in restore.items():
         _restore(session, device, alert, key, value, now)

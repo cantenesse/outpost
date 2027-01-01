@@ -6,6 +6,7 @@ import { DnsCard } from "../components/DnsCard";
 import { DownNowItem } from "../components/DownNowItem";
 import { OverviewTiles } from "../components/OverviewTiles";
 import { plural } from "../format";
+import { usePoll } from "../usePoll";
 
 /** The overview: the four counts (R15), Down now (R14), what needs review, and the device list. */
 export function Overview() {
@@ -23,6 +24,7 @@ export function Overview() {
   }, []);
 
   useEffect(load, [load]);
+  usePoll(load);
 
   function reloadAll() {
     load();

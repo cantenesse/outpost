@@ -11,6 +11,10 @@ export type MonitorStatus = {
   secondsSinceLastCheck: number | null;
   /** Since when Discord has not been reachable (PRD-0002 R50); null while it is. */
   discordUnreachableSince: string | null;
+  /** New devices waiting for review (PRD-0007 R20). */
+  newDevices: number;
+  /** The WAN module is on (PRD-0007 R2). */
+  wan: boolean;
 };
 
 const BAD = "Unexpected reply from /api/v1/network/monitor";
@@ -43,6 +47,8 @@ export function parseMonitorStatus(body: unknown): MonitorStatus {
     secondsSinceLastCheck: numOrNull(body.seconds_since_last_check),
     discordUnreachableSince:
       body.discord_unreachable_since === undefined ? null : strOrNull(body.discord_unreachable_since),
+    newDevices: typeof body.new_devices === "number" ? body.new_devices : 0,
+    wan: body.wan === true,
   };
 }
 

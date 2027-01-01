@@ -52,6 +52,10 @@ def test_every_integration_is_off_at_first(signed_in):
     assert {key: (read["enabled"], read["status"]) for key, read in body.items()} == {
         "dns": (False, "off"),
         "unifi": (False, "off"),
+        "pihole": (False, "off"),
+        "influxdb": (False, "off"),
+        "wan": (False, "off"),
+        "router": (False, "off"),
     }
 
 

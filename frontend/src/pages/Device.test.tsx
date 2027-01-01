@@ -18,6 +18,8 @@ const PRINTER = {
   state_since: minutesAgo(14),
   down_after_minutes: null,
   down_after_default: 3,
+  type_id: null,
+  types: [],
   muted_until: null,
   first_seen_at: daysAgo(50),
   last_seen_at: minutesAgo(15),

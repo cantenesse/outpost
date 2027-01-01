@@ -1,5 +1,12 @@
 # Update Log
 
+## 2026-12-31
+* **PRD-0007** R21 to R23: router CPU, memory and ports (migration `0021`), and detailed graphs (`LineChart.tsx`).
+* Review sets a device type when keeping a device. Overview, the device list and the figures and integration status on Settings read again every 30 seconds while in view (`frontend/src/usePoll.ts`).
+* **PRD-0007**: Added the WAN module to [architecture](architecture.md) and [overview](overview.md), and migration `0020` to [data model](data-model.md).
+* **PRD-0006**: Added the InfluxDB reader and the Device Health page to [architecture](architecture.md) and migration `0019` to [data model](data-model.md).
+* **PRD-0005**: Added the Pi-hole reader and page to [architecture](architecture.md) and migration `0018` to [data model](data-model.md).
+
 ## 2026-12-29
 * **PRD-0003**: Added integrations, the DNS check and the backup name lookup to [architecture](architecture.md) and migration `0016` to [data model](data-model.md). Added the learning [A DNS cache hides that the internet is gone](learnings/a-dns-cache-hides-that-the-internet-is-gone.md).
 
@@ -24,3 +31,4 @@
 * **WO-0005**: Added chat, Undo and the `ollama` service to [architecture](architecture.md), migration `0007` to [data model](data-model.md), the model pull to [local development](playbooks/local-development.md). Added the playbook [Chat and the local model](playbooks/chat-and-the-local-model.md) and the learning [JSONB does not keep key order](learnings/jsonb-does-not-keep-key-order.md).
 * **WO-0006**: Added quiet hours, Send test, the measures and the production stack to [architecture](architecture.md), migration `0008` and retention to [data model](data-model.md). Added the playbook [Running in production](playbooks/running-in-production.md) and the learning [cap_add does not reach a non-root process](learnings/cap-add-does-not-reach-a-non-root-process.md).
 * **WO-0002**: Added the monitoring tables to [data model](data-model.md), the monitor loop to [architecture](architecture.md), and the fake scanner to [local development](playbooks/local-development.md). Added the learning [The monitor can start before the API has migrated](learnings/the-monitor-can-start-before-the-api-has-migrated.md).
+* **PRD-0004**: Added device types to [architecture](architecture.md) and migration `0017` to [data model](data-model.md).

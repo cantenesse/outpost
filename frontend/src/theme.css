@@ -11,6 +11,15 @@
   --warn: light-dark(#8a4b00, #f0b04b);
   --ok: light-dark(#1f6b3a, #6fcf8e);
   --tint: light-dark(#f1efe9, #252930);
+  /* Lines on a graph with many of them, told apart in both themes. */
+  --line-1: light-dark(#b4410e, #f08a4b);
+  --line-2: light-dark(#1f6b3a, #6fcf8e);
+  --line-3: light-dark(#2563a8, #6cb0f5);
+  --line-4: light-dark(#8a4b00, #f0d04b);
+  --line-5: light-dark(#8b3a9c, #d48be6);
+  --line-6: light-dark(#0e7480, #4fd0d8);
+  --line-7: light-dark(#a3231b, #ff8a80);
+  --line-8: light-dark(#666b73, #9aa0a8);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
@@ -28,10 +37,14 @@ header.top {
 .logo { display: block; flex: none; }
 main.gate .logo { margin-bottom: 12px; }
 .module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module select { border: none; background: none; color: var(--text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+.module option { background: var(--surface); }
 .module b { color: var(--text); font-weight: 600; }
 nav.main { display: flex; gap: 4px; }
-nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+nav.main a.waiting { color: var(--accent); font-weight: 600; }
 nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+nav.main a.on.waiting { color: var(--accent); }
 .header-end { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .monitor { font-size: 12.5px; color: var(--muted); }
 .monitor .mark { font-weight: 600; }
@@ -61,7 +74,7 @@ button:disabled { opacity: .6; cursor: default; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .field > label, .field > .label { font-size: 12.5px; font-weight: 600; }
 .field input[type="text"], .field input[type="number"], .field input[type="password"],
-.field input[type="url"], .field input[type="time"] {
+.field input[type="url"], .field input[type="time"], .field select, .type-list input {
   font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
   padding: 6px 10px; background: var(--bg); min-height: 33px; max-width: 320px;
 }
@@ -75,6 +88,7 @@ button:disabled { opacity: .6; cursor: default; }
 .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .title-row h2 { margin: 0; }
 .push { margin-left: auto; }
+.buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
 a.button {
   display: inline-block; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
@@ -94,7 +108,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .tile span { color: var(--muted); font-size: 13px; }
 .tile.alarm { border-left: 4px solid var(--error); }
 .tile.flag { border-left: 4px solid var(--warn); }
-.tiles.five { grid-template-columns: repeat(5, 1fr); }
+.tiles.two { grid-template-columns: 1fr 1fr; align-items: start; }
+.health section > .title-row + * { margin-top: 10px; }
 .tile h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
@@ -195,8 +210,9 @@ main.chatpage .msg { max-width: 80%; }
 
 @media (max-width: 700px) {
   header.top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+  nav.main { flex-wrap: wrap; }
   .row { flex-direction: column; }
-  .tiles, .tiles.five { grid-template-columns: repeat(2, 1fr); }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
   .uptime { grid-template-columns: 1fr; }
   /* On a phone chat is the full page, not a panel (R41). */
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -214,6 +230,8 @@ main.chatpage .msg { max-width: 80%; }
 .integrations { display: flex; flex-direction: column; gap: 12px; }
 .integrations > h2, .integrations > p { margin: 0; }
 .integrations h3 { font-size: 15px; margin: 0; }
+.integrations h4 { font-size: 14px; margin: 0; }
+.integrations .part { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
 form.integration { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-top: 12px; }
 form.integration > .actions, form.integration > p { grid-column: 1 / -1; margin-bottom: 8px; }
 form.integration button.primary { align-self: auto; }
@@ -227,3 +245,41 @@ button.dns-line { border: none; background: none; padding: 0; font-size: 15px; f
 .dns-detail dd { margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) { form.integration { grid-template-columns: 1fr; } }
+
+/* Device types (PRD-0004). */
+.table-scroll { overflow-x: auto; }
+.table-scroll + .actions { margin: 10px 0 8px; }
+.type-chips { margin-bottom: 12px; }
+.type-row th { text-align: left; background: var(--tint); }
+.type-list { list-style: none; margin: 10px 0 14px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.type-list input {
+  font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 10px; background: var(--bg); min-height: 33px;
+}
+.import-changes { max-height: 260px; overflow: auto; margin: 0; }
+
+/* The Pi-hole page (PRD-0005). */
+main.pihole > * + * { margin-top: 16px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair.three { grid-template-columns: repeat(3, 1fr); align-items: start; }
+.pair > * { min-width: 0; margin: 0; }
+.pair td { overflow-wrap: anywhere; }
+figure.chart { margin: 0; }
+.health section > * + figure.chart { margin-top: 12px; }
+.chart .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; margin-top: 14px; }
+.chart .ticks { position: relative; min-width: 68px; }
+.chart .times span, .chart .figures td { white-space: nowrap; }
+.chart .ticks span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: 220px; touch-action: pan-y; }
+.chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart .area { opacity: .15; }
+.chart .cursor { stroke: var(--muted); vector-effect: non-scaling-stroke; }
+.chart .figures { margin-top: 8px; }
+.chart .figures th, .chart .figures td { padding: 3px 8px; }
+.chart .figures .num { font-variant-numeric: tabular-nums; }
+.chart polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chart .axis { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.chart .times { grid-column: 2; display: flex; justify-content: space-between; margin-top: 4px; }
+@media (max-width: 800px) { .chart .times span:nth-child(n + 2):nth-child(-n + 5) { display: none; } }
+@media (max-width: 800px) { .pair, .pair.three { grid-template-columns: 1fr; } }
+.statuses { list-style: none; margin: 0; padding: 0; display: flex; gap: 16px; flex-wrap: wrap; }

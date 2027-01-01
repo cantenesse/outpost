@@ -46,12 +46,12 @@ it("shows a loading state until the figures arrive", () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
   render(<Measures />);
 
-  expect(screen.getByRole("heading", { name: "How it is doing, last 30 days" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Outpost performance, last 30 days" })).toBeTruthy();
   expect(screen.getByText("Loading the figures…")).toBeTruthy();
   expect(screen.getByRole("region").getAttribute("aria-busy")).toBe("true");
 });
 
-it("shows the five figures", async () => {
+it("shows the figures", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
   const fetchMock = vi.fn(async (_url: string) => reply(200, FIGURES));
@@ -70,12 +70,8 @@ it("shows the five figures", async () => {
   expect(within(tile("Time to a new-device alert")).getByText("41 s")).toBeTruthy();
   expect(within(tile("False alarms")).getByText("1 of 17")).toBeTruthy();
   expect(within(tile("Monitor had no data")).getByText("26 min")).toBeTruthy();
-  expect(within(tile("Waiting for review")).getByText("2")).toBeTruthy();
-  expect(
-    within(tile("Waiting for review")).getByText(
-      "Oldest has waited 3 days. Not recognized devices are not counted.",
-    ),
-  ).toBeTruthy();
+  // Devices in the header already says how many wait.
+  expect(screen.queryByText("Waiting for review")).toBeNull();
 });
 
 it("says when nothing has happened yet", async () => {
@@ -87,7 +83,6 @@ it("says when nothing has happened yet", async () => {
   expect(within(tile("Time to a Down alert")).getByText("No Down alerts were sent.")).toBeTruthy();
   expect(within(tile("Time to a new-device alert")).getByText("No new-device alerts were sent.")).toBeTruthy();
   expect(within(tile("False alarms")).getByText("0 of 0")).toBeTruthy();
-  expect(within(tile("Waiting for review")).getByText("No new devices are waiting.")).toBeTruthy();
 });
 
 const DISCORD = {

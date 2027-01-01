@@ -17,7 +17,14 @@ from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.network.checks import display_name, monitor_state
-from app.network.models import Activity, Address, Device, IpHistory, StatePeriod
+from app.network.models import (
+    Activity,
+    Address,
+    Device,
+    DeviceType,
+    IpHistory,
+    StatePeriod,
+)
 from app.network.settings import read_settings
 from app.network.uptime import (
     WINDOWS,
@@ -64,6 +71,11 @@ class AddressBrief(BaseModel):
     ssid: str | None
 
 
+class TypeBrief(BaseModel):
+    id: UUID
+    name: str
+
+
 class DeviceRow(BaseModel):
     """One row of the device list (R34)."""
 
@@ -73,6 +85,8 @@ class DeviceRow(BaseModel):
     review_state: str
     watched: bool
     down_after_minutes: int | None
+    # Null shows as Other (PRD-0004).
+    type_id: UUID | None
     ip_address: str | None
     hardware_address: str | None
     maker: str | None
@@ -92,6 +106,10 @@ class DeviceList(BaseModel):
     counts: dict[str, int]
     # When the UniFi controller was last read; null when it never was.
     wifi_read_at: datetime | None
+    # The types to choose from, in the order set in Settings (PRD-0004 R5).
+    types: list[TypeBrief]
+    # Whether any device has a type, which is when the list is split into sections.
+    typed: bool
 
 
 class DownDevice(BaseModel):
@@ -158,6 +176,8 @@ class DeviceDetail(BaseModel):
     # The device's own value; null means the setting applies.
     down_after_minutes: int | None
     down_after_default: int
+    type_id: UUID | None
+    types: list[TypeBrief]
     # Only while the mute lasts.
     muted_until: datetime | None
     first_seen_at: datetime
@@ -193,6 +213,8 @@ class DeviceUpdate(BaseModel):
     watched: StrictBool = False
     # Null returns the device to the `down_after_minutes` setting.
     down_after_minutes: StrictInt | None = Field(None, ge=1, le=1440)
+    # Null is Other.
+    type_id: UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -213,6 +235,11 @@ class MuteRequest(BaseModel):
 
 
 # --- Shared helpers --------------------------------------------------------------------------
+
+
+def type_briefs(session: Session) -> list[TypeBrief]:
+    rows = session.scalars(select(DeviceType).order_by(DeviceType.position, DeviceType.name))
+    return [TypeBrief(id=row.id, name=row.name) for row in rows]
 
 
 def get_device(session: Session, device_id: UUID) -> Device:
@@ -312,6 +339,14 @@ def set_watched(session: Session, device: Device, watched: bool, now: datetime) 
     elif device.state == "down":
         _switch_period(session, device, "away", now)
     device.updated_at = now
+
+
+def _text(value: UUID | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _changed_words(values: dict[str, Any]) -> str:
+    return ", ".join("type" if k == "type_id" else k.replace("_", " ") for k in values)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -443,6 +478,7 @@ def list_devices(
                 review_state=device.review_state,
                 watched=device.watched,
                 down_after_minutes=device.down_after_minutes,
+                type_id=device.type_id,
                 ip_address=str(primary.ip_address) if primary else None,
                 hardware_address=primary.hardware_address if primary else None,
                 maker=primary.maker if primary else None,
@@ -462,6 +498,8 @@ def list_devices(
         devices=rows,
         counts=_filter_counts(session),
         wifi_read_at=monitor_state(session).wifi_read_at,
+        types=type_briefs(session),
+        typed=bool(session.scalar(select(exists().where(Device.type_id.is_not(None))))),
     )
 
 
@@ -507,6 +545,8 @@ def read_device(session: Session, device_id: UUID, now: datetime) -> DeviceDetai
         state_since=since,
         down_after_minutes=device.down_after_minutes,
         down_after_default=settings.down_after_minutes,
+        type_id=device.type_id,
+        types=type_briefs(session),
         muted_until=(
             device.muted_until
             if device.muted_until is not None and device.muted_until > now
@@ -548,11 +588,18 @@ def update_device(
         raise DeviceInvalid("A kept device needs a name")
     before: dict[str, Any] = {}
     after: dict[str, Any] = {}
+    new_type = sent.get("type_id")
+    if new_type is not None and session.get(DeviceType, new_type) is None:
+        raise DeviceInvalid("That device type no longer exists")
     for key, value in sent.items():
         current = getattr(device, key)
         if current == value:
             continue
-        before[key], after[key] = current, value
+        if key == "type_id":
+            # Activity keeps plain JSON values.
+            before[key], after[key] = _text(current), _text(value)
+        else:
+            before[key], after[key] = current, value
         if key == "watched":
             set_watched(session, device, value, now)
         else:
@@ -563,7 +610,7 @@ def update_device(
             session,
             device,
             "device_changed",
-            f"{display_name(device)}: changed {', '.join(k.replace('_', ' ') for k in after)}.",
+            f"{display_name(device)}: changed {_changed_words(after)}.",
             before,
             after,
             now,

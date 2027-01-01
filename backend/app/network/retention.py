@@ -2,7 +2,8 @@
 
 History is checks, Activity, state periods, No data periods, alerts, chat messages, and
 Discord's messages, daily summaries and unreachable periods (PRD-0002), and DNS failures
-(PRD-0003). A state, No data or DNS period still open at the cutoff is kept until it ends, and
+(PRD-0003), and what the WAN module measured and its events (PRD-0007). A state, No data, DNS
+or WAN period still open at the cutoff is kept until it ends, and
 so is the Activity entry of a No data period that is kept. Devices, addresses, IP history and
 settings are not history and are never deleted here. The monitor runs this once a day.
 """
@@ -18,7 +19,18 @@ from sqlalchemy.orm import Session
 from app.chat.models import ChatMessage
 from app.discord.models import DailySummary, DiscordMessage, DiscordUnreachablePeriod
 from app.network.checks import monitor_state
-from app.network.models import Activity, Alert, Check, DnsPeriod, NoDataPeriod, StatePeriod
+from app.network.models import (
+    Activity,
+    Alert,
+    Check,
+    DnsPeriod,
+    NoDataPeriod,
+    StatePeriod,
+    WanEvent,
+    WanPing,
+    WanRouter,
+    WanSpeed,
+)
 from app.network.settings import read_settings
 
 EVERY = timedelta(days=1)
@@ -99,6 +111,13 @@ def delete_old_history(session: Session, now: datetime) -> RetentionResult:
     dns_periods = _run(
         session,
         delete(DnsPeriod).where(DnsPeriod.ended_at.is_not(None), DnsPeriod.ended_at < cutoff),
+    )
+    _run(session, delete(WanPing).where(WanPing.minute < cutoff))
+    _run(session, delete(WanSpeed).where(WanSpeed.at < cutoff))
+    _run(session, delete(WanRouter).where(WanRouter.at < cutoff))
+    _run(
+        session,
+        delete(WanEvent).where(WanEvent.ended_at.is_not(None), WanEvent.ended_at < cutoff),
     )
     checks = _run(session, delete(Check).where(Check.started_at < cutoff))
     session.expire_all()
